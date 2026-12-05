@@ -82,7 +82,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700&display=swap" rel="stylesheet"></noscript>
 <script src="theme.js?v=20261021a"></script>
-<link rel="stylesheet" href="style.css?v=20261205a">
+<link rel="stylesheet" href="style.css?v=20261205g">
 <script src="meta-pixel.js" async></script>
 </head>
 <body class="has-bottom-nav">
@@ -275,13 +275,13 @@
       <div class="popular-grid" id="popularProductsGrid"></div>
     </section>
 
-    <!-- Special Offers strip with live countdown.
-         Sale period: Nov 1-11, 2026 (Maldives time, UTC+5). Change data-start / data-ends
-         to run another period. Before the start it shows "Starts in"; after the end it shows "Offer ended". -->
-    <div class="flash-sale" id="flashSale" role="timer" aria-label="Special offers, November 1 to 11, 2026"
-       data-start="2026-11-01T00:00:00+05:00" data-ends="2026-11-11T23:59:59+05:00">
+    <!-- Bundle Price strip with live countdown.
+         The offers (names, dates, poster, details) live in BUNDLE_OFFERS in script.js - add a new object there
+         to run another offer. Before the start it shows "Starts in"; after the end it shows "Offer ended"
+         and the offer stays viewable through the "See Offers" button. -->
+    <div class="flash-sale" id="flashSale" role="timer" aria-label="Bundle price, until December 30, 2026">
       <svg class="fs-bolt" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg>
-      <span class="fs-title"><span>Special</span><span>Offers</span><small class="fs-date">Nov 1&ndash;11, 2026 only</small></span>
+      <span class="fs-title"><span>Bundle</span><span>Price</span><small class="fs-date">Until Dec 30, 2026</small></span>
       <span class="fs-timer">
         <span class="fs-state" id="fsState">Ends in</span>
         <span class="fs-units">
@@ -291,7 +291,7 @@
           <span class="fs-u"><b id="fsS">00</b><small>Sec</small></span>
         </span>
         <span class="fs-ended"><b>Offer ended</b><small>Stay tuned for the next one!</small></span>
-        <a class="fs-btn" href="https://www.facebook.com/share/p/1FQddV8bgP/" target="_blank" rel="noopener noreferrer">See Offers</a>
+        <button type="button" class="fs-btn" id="fsOpenBundle" aria-haspopup="dialog">See Offers</button>
       </span>
     </div>
 
@@ -1387,9 +1387,40 @@
   </div>
 </div>
 
+<!-- Bundle poster popup (opened by the "See Offers" button) — same white look as the banner lightbox -->
+<div class="bundle-modal" id="bundleModal" hidden role="dialog" aria-modal="true" aria-label="Bundle price offer">
+  <button type="button" class="bundle-close" data-bundle-close aria-label="Close">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+  </button>
+  <div class="bundle-scroll">
+    <div class="bundle-content">
+    <div class="bundle-head">
+      <div class="bundle-count" id="bmTitle">Bundle Price Offer</div>
+      <div class="bundle-timer" id="bmTimer" role="timer" aria-label="Time left on this offer">
+        <span class="bm-state" id="bmState">Ends in</span>
+        <span class="bm-units">
+          <span class="bm-u"><b id="bmD">00</b><small>Days</small></span>
+          <span class="bm-sep" aria-hidden="true">:</span>
+          <span class="bm-u"><b id="bmH">00</b><small>Hrs</small></span>
+          <span class="bm-sep" aria-hidden="true">:</span>
+          <span class="bm-u"><b id="bmM">00</b><small>Min</small></span>
+          <span class="bm-sep" aria-hidden="true">:</span>
+          <span class="bm-u"><b id="bmS">00</b><small>Sec</small></span>
+        </span>
+        <span class="bm-ended">Offer ended</span>
+      </div>
+    </div>
+      <div class="bundle-stack">
+        <div class="bundle-card" id="bundlePrimary"></div>
+        <div class="bundle-past" id="bundlePast" hidden></div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script src="page-transitions.js" defer></script>
 <script src="profile-extras.js?v=20261107i" defer></script>
-<script src="script.js?v=20261205f" defer></script>
+<script src="script.js?v=20261205m" defer></script>
 <script src="my-accounts.js?v=20261107a" defer></script>
 </body>
 </html>

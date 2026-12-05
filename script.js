@@ -1976,35 +1976,219 @@ function productImg(p){
   return `img/products/${p.id}.png`;
 }
 
-/* ============ Special Offers countdown ============ */
-// Reads data-start / data-ends (ISO dates with timezone) from the #flashSale link.
-// Before the start it counts down to the start ("Starts in"); during the sale it
-// counts down to the end ("Ends in"); once the end has passed the strip shows "Offer ended - Stay tuned for the next one!".
+/* ============ Offers: strip + popup ============
+   HOW TO ADD A NEW OFFER: copy the last object in BUNDLE_OFFERS, give it a new id / dates / image / details and
+   add it to the list. The newest offer is shown in full; every older offer stays available as a dropdown
+   (name only) that opens to the full details. An ended offer is never removed - it just shows "Offer ended".
+   Dates use Maldives time (+05:00). */
+const BUNDLE_OFFERS = [
+  {
+    id: 'bundle-dec-2026',
+    name: 'Bundle Price Offer',
+    strip: ['Bundle', 'Price'],                    // the two lines shown in the red strip on the home page
+    start: '2026-12-05T00:00:00+05:00',
+    ends:  '2026-12-30T23:59:59+05:00',
+    image: 'img/offers/bundle-sale.webp',
+    alt: 'Bundle sale price: MVR 365. Regular price MVR 512. Sale period until December 30, 2026.',
+    intro: 'Get your housekeeping essentials at an AMAZING PRICE with MAZI GENERAL TRADE! 🧺✨',
+    deal: '🔥 7 essentials for only',
+    price: 'MVR 365.66',
+    regular: 'MVR 512.00',
+    save: '🎉 SAVE MVR 146.34',
+    includesTitle: '🛒 Your bundle includes',
+    items: [
+      ['🧺', 'Sanzoft Laundry Liquid Detergent 2000ml', '1 pc'],
+      ['🌸', 'Sanzoft Fabric Softener 3800ml', '1 pc'],
+      ['🌹', 'Carefor Air Freshener Gel 180g', '1 pc'],
+      ['🧹', 'Daiwa Floor Cleaner 900ml', '1 pc'],
+      ['🍋', 'Daiwa Dishwashing Liquid 800ml', '1 pc'],
+      ['✨', 'Daiwa Glass Cleaner 600ml', '1 pc'],
+      ['🧼', 'Daiwa Liquid Hand Soap 500ml', '1 pc']
+    ],
+    showroom: '📍 Visit our showroom at Maafannu, Malé',
+    phone: '9291600',
+    phoneTel: '+9609291600',
+    cta: '📩 Message or call us now to secure your bundle!',
+    viber: "Hi! I'd like to inquire about the Bundle Sale Price (MVR 365)."
+  }
+  /*__OFFERS_END__*/
+];
+
+const OFFERS = { list: [], primary: null, sig: '', open: new Set(), rerender: null };
+
+function offerStatus(o, now){ return now < o.startMs ? 'upcoming' : (now <= o.endMs ? 'active' : 'ended'); }
+// Featured offer = newest running offer; else the next upcoming one; else the most recently ended one.
+function pickPrimaryOffer(list, now){
+  const act = list.filter(o => offerStatus(o, now) === 'active').sort((a, b) => b.startMs - a.startMs);
+  if (act.length) return act[0];
+  const up = list.filter(o => offerStatus(o, now) === 'upcoming').sort((a, b) => a.startMs - b.startMs);
+  if (up.length) return up[0];
+  return list.slice().sort((a, b) => b.endMs - a.endMs)[0] || null;
+}
+function offerDate(ms){
+  try { return new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Indian/Maldives' }); }
+  catch (e) { return new Date(ms).toDateString(); }
+}
+function offerHuman(sec){
+  const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return (d ? d + 'd ' : '') + h + 'h ' + m + 'm ' + s + 's';
+}
+function offerViberHref(o){
+  const draft = encodeURIComponent(o.viber || '').replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  const num = encodeURIComponent(o.phoneTel || '+9609291600');
+  return 'viber://chat?number=' + num + '&draft=' + draft;
+}
+function offerDetailsHtml(o){
+  const e = escapeHtml;
+  const li = (o.items || []).map(i => `<li><span>${e(i[0])}</span><span>${e(i[1])}</span><em>${e(i[2] || '')}</em></li>`).join('');
+  const contact = [
+    o.showroom ? `<div>${e(o.showroom)}</div>` : '',
+    o.phone ? `<div>📞 Call/Viber: <a href="tel:${e(o.phoneTel || o.phone)}">${e(o.phone)}</a></div>` : '',
+    o.cta ? `<div class="bd-cta">${e(o.cta)}</div>` : ''
+  ].join('');
+  return `<aside class="bundle-details" aria-label="${e(o.name)} details">
+    ${o.intro ? `<p class="bd-intro">${e(o.intro)}</p>` : ''}
+    ${o.deal ? `<p class="bd-deal">${e(o.deal)}</p>` : ''}
+    <div class="bd-prices"><span class="bd-now">${e(o.price)}</span>${o.regular ? `<span class="bd-was">${e(o.regular)}</span>` : ''}</div>
+    ${o.save ? `<div class="bd-save">${e(o.save)}</div>` : ''}
+    ${li ? `<h3 class="bd-title">${e(o.includesTitle || 'Includes')}</h3><ul class="bd-list">${li}</ul>` : ''}
+    ${contact ? `<div class="bd-contact">${contact}</div>` : ''}
+  </aside>`;
+}
+// One offer = poster + (Viber button | "ended" pill) on the left, details on the right.
+function offerCardHtml(o, now){
+  const e = escapeHtml, ended = offerStatus(o, now) === 'ended';
+  const action = ended
+    ? `<div class="bundle-viber is-off" aria-disabled="true"><span>This offer has ended</span></div>`
+    : `<a class="bundle-viber" href="${e(offerViberHref(o))}" target="_blank" rel="noopener"><span>Click here to inquire on Viber</span></a>`;
+  return `<div class="bundle-main">
+      <div class="bundle-poster${ended ? ' is-ended' : ''}">
+        <img class="bundle-img" src="${e(o.image)}" alt="${e(o.alt || o.name)}" decoding="async">
+        ${ended ? '<span class="bundle-ribbon">Offer ended</span>' : ''}
+      </div>
+      ${action}
+    </div>
+    ${offerDetailsHtml(o)}`;
+}
+
 function initFlashSale(){
   const box = $('#flashSale');
-  if (!box) return;
+  OFFERS.list = BUNDLE_OFFERS
+    .map(o => Object.assign({}, o, { startMs: Date.parse(o.start || ''), endMs: Date.parse(o.ends || '') }))
+    .filter(o => !isNaN(o.endMs))
+    .map(o => { if (isNaN(o.startMs)) o.startMs = 0; return o; });
+  if (!box || !OFFERS.list.length) { if (box) box.hidden = true; return; }
+
   const dEl = $('#fsD'), hEl = $('#fsH'), mEl = $('#fsM'), sEl = $('#fsS'), stEl = $('#fsState');
-  const start = Date.parse(box.dataset.start || '');
-  const end = Date.parse(box.dataset.ends || '');
-  if (isNaN(end)) { box.hidden = true; return; }
+  const lines = box.querySelectorAll('.fs-title > span'), dateEl = box.querySelector('.fs-date');
+  const bm = { box: $('#bmTimer'), title: $('#bmTitle'), d: $('#bmD'), h: $('#bmH'), m: $('#bmM'), s: $('#bmS'), st: $('#bmState') };
   const pad = n => String(n).padStart(2, '0');
   let timer = null;
 
+  // Text / state that only changes when an offer starts, ends or a newer offer takes over.
+  function paintStatic(p, st){
+    if (lines[0]) lines[0].textContent = (p.strip && p.strip[0]) || p.name;
+    if (lines[1]) lines[1].textContent = (p.strip && p.strip[1]) || '';
+    if (dateEl) dateEl.textContent = (st === 'upcoming' ? 'From ' + offerDate(p.startMs) : 'Until ' + offerDate(p.endMs));
+    box.classList.toggle('is-ended', st === 'ended');
+    box.setAttribute('aria-label', st === 'ended' ? p.name + ' ended' : p.name + ', until ' + offerDate(p.endMs));
+    if (bm.title) bm.title.textContent = p.name;
+    if (bm.box) bm.box.classList.toggle('is-ended', st === 'ended');
+  }
+
   function tick(){
     const now = Date.now();
-    let target, label;
-    if (!isNaN(start) && now < start){ target = start; label = 'Starts in'; }
-    else if (now <= end){ target = end; label = 'Ends in'; }
-    else { box.classList.add('is-ended'); box.setAttribute('aria-label', 'Special offers ended'); clearInterval(timer); return; }
-    const t = Math.max(0, Math.floor((target - now) / 1000));
-    if (stEl) stEl.textContent = label;
-    dEl.textContent = pad(Math.floor(t / 86400));
-    hEl.textContent = pad(Math.floor((t % 86400) / 3600));
-    mEl.textContent = pad(Math.floor((t % 3600) / 60));
-    sEl.textContent = pad(t % 60);
+    const p = pickPrimaryOffer(OFFERS.list, now);
+    OFFERS.primary = p;
+    const st = offerStatus(p, now);
+    const sig = OFFERS.list.map(o => o.id + ':' + offerStatus(o, now)).join('|') + '#' + p.id;
+    if (sig !== OFFERS.sig) { OFFERS.sig = sig; paintStatic(p, st); if (OFFERS.rerender) OFFERS.rerender(); }
+
+    if (st !== 'ended') {
+      const label = st === 'upcoming' ? 'Starts in' : 'Ends in';
+      const t = Math.max(0, Math.floor(((st === 'upcoming' ? p.startMs : p.endMs) - now) / 1000));
+      const D = pad(Math.floor(t / 86400)), H = pad(Math.floor((t % 86400) / 3600)), M = pad(Math.floor((t % 3600) / 60)), S = pad(t % 60);
+      if (stEl) stEl.textContent = label;
+      dEl.textContent = D; hEl.textContent = H; mEl.textContent = M; sEl.textContent = S;
+      if (bm.box) { bm.st.textContent = label; bm.d.textContent = D; bm.h.textContent = H; bm.m.textContent = M; bm.s.textContent = S; }
+    }
+    // small text timers inside the dropdown offers
+    document.querySelectorAll('[data-cd]').forEach(el => {
+      const s = +el.dataset.cdStart, en = +el.dataset.cdEnd;
+      el.textContent = now < s ? 'Starts in ' + offerHuman(Math.floor((s - now) / 1000))
+        : now <= en ? 'Ends in ' + offerHuman(Math.floor((en - now) / 1000)) : 'Offer ended';
+    });
+    // nothing left to count down to -> stop the clock (ended offers stay visible)
+    if (!OFFERS.list.some(o => offerStatus(o, now) !== 'ended')) { clearInterval(timer); timer = null; }
   }
   tick();
   timer = setInterval(tick, 1000);
+}
+
+/* ============ Bundle offers popup ("See Offers" button) ============ */
+function initBundlePoster(){
+  const btn = $('#fsOpenBundle'), modal = $('#bundleModal');
+  if (!btn || !modal) return;
+  const host = $('#bundlePrimary'), pastHost = $('#bundlePast');
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const e = escapeHtml;
+  let closeTimer = null;
+
+  function render(){
+    const now = Date.now(), p = OFFERS.primary || pickPrimaryOffer(OFFERS.list, now);
+    if (!p) return;
+    const others = OFFERS.list.filter(o => o !== p).sort((a, b) => b.startMs - a.startMs);
+    modal.classList.toggle('has-past', others.length > 0);
+    host.innerHTML = offerCardHtml(p, now);
+    if (!others.length) { pastHost.hidden = true; pastHost.innerHTML = ''; return; }
+    const allEnded = others.every(o => offerStatus(o, now) === 'ended');
+    pastHost.hidden = false;
+    pastHost.innerHTML = `<h3 class="bp-title">${allEnded ? (others.length > 1 ? 'Previous offers' : 'Previous offer') : 'Other offers'}</h3>` +
+      others.map(o => {
+        const st = offerStatus(o, now), open = OFFERS.open.has(o.id);
+        const badge = st === 'ended' ? 'Ended ' + offerDate(o.endMs) : st === 'active' ? 'Ends ' + offerDate(o.endMs) : 'Starts ' + offerDate(o.startMs);
+        return `<div class="bp-item${open ? ' open' : ''}" data-offer="${e(o.id)}">
+          <button type="button" class="bp-head" aria-expanded="${open}" aria-controls="bp-${e(o.id)}">
+            <span class="bp-name">${e(o.name)}</span>
+            <span class="bp-badge${st === 'ended' ? '' : ' is-live'}">${e(badge)}</span>
+            <svg class="bp-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="bp-panel" id="bp-${e(o.id)}" role="region"><div class="bp-inner"><div class="bp-body">${st === 'ended' ? '' : `<div class="bd-mini" data-cd data-cd-start="${o.startMs}" data-cd-end="${o.endMs}"></div>`}<div class="bundle-card">${offerCardHtml(o, now)}</div></div></div></div>
+        </div>`;
+      }).join('');
+  }
+  OFFERS.rerender = () => { if (!modal.hidden) render(); };
+
+  const open = () => {
+    clearTimeout(closeTimer);
+    render();                                     // build the content first so it animates in
+    modal.hidden = false;
+    document.body.style.overflow = 'hidden';
+    void modal.offsetWidth;                       // let the start state paint, then animate in
+    modal.classList.add('open');
+    const c = modal.querySelector('.bundle-close'); if (c) c.focus({ preventScroll:true });
+  };
+  const close = () => {
+    if (modal.hidden || !modal.classList.contains('open')) return;
+    modal.classList.remove('open');               // animate out
+    document.body.style.overflow = '';
+    closeTimer = setTimeout(() => { modal.hidden = true; btn.focus({ preventScroll:true }); }, reduce ? 0 : 260);
+  };
+  btn.addEventListener('click', open);
+  modal.addEventListener('click', ev => {
+    const head = ev.target.closest('.bp-head');
+    if (head) {                                   // dropdown: tap the name to show / hide the full details
+      const item = head.closest('.bp-item'), id = item.dataset.offer;
+      const on = !item.classList.contains('open');
+      item.classList.toggle('open', on);
+      head.setAttribute('aria-expanded', String(on));
+      if (on) OFFERS.open.add(id); else OFFERS.open.delete(id);
+      if (on) setTimeout(() => item.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' }), reduce ? 0 : 320);
+      return;
+    }
+    if (ev.target === modal || ev.target.classList.contains('bundle-scroll') || ev.target.classList.contains('bundle-content') || ev.target.closest('.bundle-close')) close();
+  });
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape') close(); });
 }
 
 /* ============ Popular products preview (home redesign) ============ */
@@ -2014,11 +2198,15 @@ function renderPopularProducts(){
   // Prefer in-stock items that already have a real photo, so the preview
   // never leans on the placeholder/emoji path; falls back to any in-stock
   // item if fewer than 4 photographed products exist yet.
-  const withPhotos = PRODUCTS.filter(p => p.img && p.stock !== 'out');
-  const rest = PRODUCTS.filter(p => !p.img && p.stock !== 'out');
+  // Pinned first, in this order (shown even when out of stock). Edit this list to change them.
+  const FEATURED_IDS = ['606SZ000501', '606SZ000301', '607BN00201'];
+  const featured = FEATURED_IDS.map(id => PRODUCTS.find(p => p.id === id)).filter(Boolean);
+  const isFeatured = p => FEATURED_IDS.includes(p.id);
+  const withPhotos = PRODUCTS.filter(p => p.img && p.stock !== 'out' && !isFeatured(p));
+  const rest = PRODUCTS.filter(p => !p.img && p.stock !== 'out' && !isFeatured(p));
   // 12 cards so the row always runs past the edge of even a wide desktop
   // screen instead of ending early with an empty gap on the right.
-  const picks = [...withPhotos, ...rest].slice(0, 12);
+  const picks = [...featured, ...withPhotos, ...rest].slice(0, 12);
   grid.innerHTML = picks.map(p => productCardHtml(p)).join('');
   $$('.card-action-slot', grid).forEach(bindCardSlot);
   bindProductCardClicks(grid);
@@ -5187,6 +5375,7 @@ function init(){
   renderProductsLoading(520);
   renderPopularProducts();
   initFlashSale();
+  initBundlePoster();
   applyNewArrivalStyle();
   if (window.MaziSite) MaziSite.on(applySiteConfig);
   syncCurrencyToggleUI();
