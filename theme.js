@@ -3,8 +3,28 @@
 (function () {
   var KEY = 'mazi_theme';
   var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-  function get() { try { return localStorage.getItem(KEY) || 'light'; } catch (e) { return 'light'; } }
-  function put(v) { try { localStorage.setItem(KEY, v); } catch (e) {} }
+  /* The theme choice belongs to the ACCOUNT, not the device: it is saved under the signed-in user's id, so two
+     accounts on the same phone / laptop each keep their own Light / Dark / System setting. */
+  function accountId() {
+    try {
+      var s = JSON.parse(localStorage.getItem('mazi_session') || 'null');
+      if (!s) return '';
+      var id = (s.user && (s.user.id || s.user.email)) || s.id || s.email || '';
+      return id ? String(id) : '';
+    } catch (e) { return ''; }
+  }
+  function akey() { var id = accountId(); return id ? KEY + ':' + id : KEY; }
+  function get() {
+    try {
+      var k = akey(), v = localStorage.getItem(k);
+      if (v === null && k !== KEY) {                    /* first time this account is seen: take over the old device-wide choice once */
+        var old = localStorage.getItem(KEY);
+        if (old) { localStorage.setItem(k, old); localStorage.removeItem(KEY); v = old; }
+      }
+      return v || 'light';
+    } catch (e) { return 'light'; }
+  }
+  function put(v) { try { localStorage.setItem(akey(), v); } catch (e) {} }
   /* Light is the default until the shopper picks something else. */
   function mode() { var m = get(); return (m === 'dark' || m === 'system') ? m : 'light'; }
   /* Dark mode is only for signed-in shoppers. Guests (not logged in) always get the light theme,
@@ -22,7 +42,7 @@
     h.setAttribute('data-auth', loggedIn() ? 'user' : 'guest');
     var mt = document.querySelector('meta[name="theme-color"]');
     if (!mt) { mt = document.createElement('meta'); mt.name = 'theme-color'; document.head.appendChild(mt); }
-    mt.content = r === 'dark' ? '#0A1020' : '#FFFFFF';
+    mt.content = r === 'dark' ? '#090909' : '#FFFFFF';
     sync();
   }
   function sync() {
@@ -82,15 +102,33 @@
     if (menuTrigger) { menuTrigger.setAttribute('aria-expanded', 'false'); if (refocus) menuTrigger.focus({ preventScroll: true }); }
     menuTrigger = null;
   }
+  /* Where the change starts: the control the shopper just tapped (falls back to the screen centre). */
+  var origin = null;
+  function setOrigin(e, el) {
+    var x = e && e.clientX, y = e && e.clientY;
+    if ((!x && !y) && el && el.getBoundingClientRect) { var r = el.getBoundingClientRect(); x = r.left + r.width / 2; y = r.top + r.height / 2; }
+    origin = (x || y) ? { x: x, y: y } : null;
+  }
   function apply(animate) {
     var h = document.documentElement;
     var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var o = origin; origin = null;
     if (animate && document.startViewTransition && document.body && !reduce) {
-      /* whole-page change: new theme is revealed from the top down with a fade (clip-path + opacity only) */
+      /* whole-page change: the new theme grows out of the tapped control as a circle that fades in
+         (clip-path + opacity only → GPU friendly) */
       try {
+        var vw = window.innerWidth, vh = window.innerHeight;
+        var x = o ? o.x : vw / 2, y = o ? o.y : vh / 2;
+        var rad = Math.hypot(Math.max(x, vw - x), Math.max(y, vh - y));
         h.classList.add('theme-vt');
         var vt = document.startViewTransition(function () { paint(); });
         var done = function () { h.classList.remove('theme-vt'); };
+        vt.ready.then(function () {
+          h.animate(
+            { clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + rad + 'px at ' + x + 'px ' + y + 'px)'], opacity: [0.25, 1] },
+            { duration: 650, easing: 'cubic-bezier(.4,0,.2,1)', pseudoElement: '::view-transition-new(root)' }
+          );
+        }, function () {});
         vt.finished.then(done, done);
         return;
       } catch (e) { h.classList.remove('theme-vt'); }
@@ -101,8 +139,10 @@
   window.MaziTheme = {
     mode: mode, resolved: resolved, apply: apply, loggedIn: loggedIn,
     close: function () { closeMenu(); },
-    setMode: function (m) { put(m); apply(true); },
-    setDark: function (on) { put(on ? 'dark' : 'light'); apply(true); }
+    setMode: function (m) { put(m); apply(true); if (window.MaziPrefs) MaziPrefs.pushTheme(m); },
+    setDark: function (on) { var m = on ? 'dark' : 'light'; put(m); apply(true); if (window.MaziPrefs) MaziPrefs.pushTheme(m); },
+    /* the account's theme changed somewhere else (another device) — take it without sending it back */
+    adopt: function (m) { if (m !== 'light' && m !== 'dark' && m !== 'system') return; put(m); apply(true); }
   };
 
   paint();   // before first paint
@@ -120,6 +160,7 @@
     var t = el.closest('[data-theme-toggle],[data-theme-mode]');
     if (t) {
       closeMenu();
+      setOrigin(e, t);
       if (t.hasAttribute('data-theme-mode')) window.MaziTheme.setMode(t.getAttribute('data-theme-mode'));
       else window.MaziTheme.setDark(resolved() !== 'dark');
       return;
@@ -157,5 +198,5 @@
   document.addEventListener('change', function (e) {
     var t = e.target; if (t && t.matches && t.matches('[data-theme-switch]')) window.MaziTheme.setDark(t.checked);
   });
-  window.addEventListener('storage', function (e) { if (e.key === KEY || e.key === 'mazi_session') apply(true); });
+  window.addEventListener('storage', function (e) { if ((e.key && e.key.indexOf(KEY) === 0) || e.key === 'mazi_session') apply(true); });
 })();

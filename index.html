@@ -82,7 +82,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700&display=swap" rel="stylesheet"></noscript>
 <script src="theme.js?v=20261021a"></script>
-<link rel="stylesheet" href="style.css?v=20261107x">
+<link rel="stylesheet" href="style.css?v=20261205a">
 <script src="meta-pixel.js" async></script>
 </head>
 <body class="has-bottom-nav">
@@ -97,6 +97,7 @@
 <script src="supabase.js" defer></script>
 <script src="supabase-config.js" defer></script>
 <script src="api.js?v=20261107a" defer></script>
+<script src="account-prefs.js?v=20261205a" defer></script>
 <script src="site-config.js?v=20261014a" defer></script>
 
 <!-- ============ NAVBAR ============ -->
@@ -161,13 +162,23 @@
   </div>
 </header>
 
+<!-- ============ BANNER STRIP (full width, above sidebar + products) ============ -->
+<section class="banner-strip" id="hero" aria-label="Promotions">
+  <button type="button" class="banner-arrow prev" id="bannerPrev" aria-label="Previous banner">
+    <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+  <div class="banner-track" id="heroTrack"></div>
+  <button type="button" class="banner-arrow next" id="bannerNext" aria-label="Next banner">
+    <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+</section>
+
 <!-- ============ MAIN LAYOUT ============ -->
 <main class="layout">
 
   <!-- Sidebar -->
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-inner" id="sidebarInner">
-      <div class="sidebar-title">Categories</div>
       <div class="sidebar-body">
         <div class="sidebar-scrollwrap" id="sidebarScrollwrap">
           <ul class="sidebar-list" id="sidebarList">
@@ -190,12 +201,6 @@
   </aside>
 
   <div class="content">
-
-    <!-- Hero slideshow -->
-    <section class="hero" id="hero">
-      <div class="hero-track" id="heroTrack"></div>
-      <div class="hero-dots" id="heroDots"></div>
-    </section>
 
     <!-- Hero search pill (redesign) — sticks to the top on mobile while scrolling -->
     <div class="hero-search-sticky" id="heroSearchSticky">
@@ -258,10 +263,14 @@
     <section class="popular-products" id="popularProductsSection">
       <div class="section-head popular-head">
         <h2>Popular Products</h2>
-        <button class="view-all-link" id="popularViewAllBtn">
-          View All
-          <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
+        <div class="popular-nav">
+          <button type="button" class="carousel-arrow" id="popularPrevBtn" aria-label="Previous">
+            <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button type="button" class="carousel-arrow" id="popularNextBtn" aria-label="Next">
+            <svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
       </div>
       <div class="popular-grid" id="popularProductsGrid"></div>
     </section>
@@ -1314,18 +1323,20 @@
   </div>
 </div>
 
+<!-- ============ BANNER LIGHTBOX (tap a home banner to see it big; X / Esc / tap outside closes) ============ -->
+<div class="banner-lightbox" id="bannerLightbox" role="dialog" aria-modal="true" aria-label="Banner" hidden>
+  <button type="button" class="banner-lightbox-close" id="bannerLightboxClose" aria-label="Close">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+  </button>
+  <img class="banner-lightbox-img" id="bannerLightboxImg" src="" alt="">
+</div>
+
 <!-- ============ IMAGE QUICK VIEW ============ -->
-<div class="profile-view image-view" id="imageView">
+<div class="profile-view image-view" id="imageView" role="dialog" aria-modal="true" aria-label="Product photo">
   <div class="profile-view-topbar">
-    <button class="profile-view-close" id="imageViewClose" aria-label="Back">
-      <svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <button class="profile-view-close" id="imageViewClose" aria-label="Close">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
     </button>
-    <div class="nav-actions">
-      <button class="icon-btn js-cart-btn" aria-label="Cart">
-        <svg class="cart-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.2 1.7h2l5.6 16.1h13.4"/><path d="M4.3 4.4h18.2l-1.4 10.2H7.9"/><path class="cart-grid" d="M6.1 9.5h15.4M10 4.4l1.2 10.2M14.8 4.4v10.2M19.3 4.4l-.9 10.2"/><circle cx="10.7" cy="21.4" r="1.5"/><circle cx="19.6" cy="21.4" r="1.5"/></svg>
-        <span class="cart-count js-cart-count" hidden>0</span>
-      </button>
-    </div>
   </div>
   <div class="image-view-wrap">
     <img id="imageViewImg" src="" alt="">
@@ -1378,7 +1389,7 @@
 
 <script src="page-transitions.js" defer></script>
 <script src="profile-extras.js?v=20261107i" defer></script>
-<script src="script.js?v=20261107s" defer></script>
+<script src="script.js?v=20261205f" defer></script>
 <script src="my-accounts.js?v=20261107a" defer></script>
 </body>
 </html>

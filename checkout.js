@@ -117,8 +117,13 @@ let USD_PER_MVR = 1 / 15.42;                  // live from Settings (MVR per 1 U
 // Currency the shopper picked while browsing (mazi_currency, same key the
 // shop page's MVR/USD toggle writes to). Checkout carries that currency
 // through payment, summary and the bank details instead of forcing MVR.
+function currencyKey(){
+  const id = accountId();                       // per account, same key scheme as script.js
+  return id === 'guest' ? 'mazi_currency' : 'mazi_currency:' + id;
+}
 function getCurrency(){
-  return localStorage.getItem('mazi_currency') || 'MVR';
+  try { return localStorage.getItem(currencyKey()) === 'USD' ? 'USD' : 'MVR'; }
+  catch(e){ return 'MVR'; }
 }
 // MVR currency icon markup — replaces the plain "MVR" text everywhere a
 // price is shown. Returned strings are HTML — call sites must use
@@ -516,7 +521,8 @@ document.addEventListener('click', async e => {
 function setCheckoutCurrency(cur){
   cur = cur === 'USD' ? 'USD' : 'MVR';
   if (getCurrency() === cur) return;
-  try { localStorage.setItem('mazi_currency', cur); } catch(e){}
+  try { localStorage.setItem(currencyKey(), cur); } catch(e){}
+  if (window.MaziPrefs) MaziPrefs.pushCurrency(cur);
   try { renderItems(); } catch(e){}
   try { renderSummary(); } catch(e){}
   try { if (coMethod === 'delivery' && $('#coIsland')) renderDeliveryEstimate(); } catch(e){}
@@ -547,8 +553,12 @@ document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('.co-cur-opt');
   if (b) setCheckoutCurrency(b.dataset.cur);
 });
+window.addEventListener('mazi:currency', () => {   // changed on another device (live from the account)
+  try { renderItems(); renderSummary(); } catch(err){}
+  try { renderBankAccounts(); } catch(err){}
+});
 window.addEventListener('storage', e => {
-  if (e.key === 'mazi_currency'){
+  if (e.key && e.key.indexOf('mazi_currency') === 0){
     try { renderItems(); renderSummary(); } catch(err){}
     renderBankAccounts();
   }

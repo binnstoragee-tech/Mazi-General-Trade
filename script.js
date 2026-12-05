@@ -132,9 +132,20 @@ const PRODUCTS = [
 const VIBER_COMMUNITY_LINK = 'https://invite.viber.com/?g2=AQBGtxOKbXnWkVcx7ibZCjKE09D1%2Fx83cTr%2FLGp36CDHemLo2lo6euVx9GSjLWNK';
 
 const HERO_SLIDES = [
+  { title:'Daiwa Liquid Hand Soap', imgWeb:'img/home/g-desktop.webp' },
+  { title:'Pinto Dishwashing Liquid', imgWeb:'img/home/h-desktop.webp' },
+  { title:'Carefor Air Freshener Gel', imgWeb:'img/home/i-desktop.webp' },
+  { title:'Daiwa Floor Cleaner', imgWeb:'img/home/j-desktop.webp' },
+  { title:'Sanzoft Laundry', imgWeb:'img/home/k-desktop.webp' },
+  { title:'Daiwa Turbo Toilet Cleaner', imgWeb:'img/home/l-desktop.webp' },
+  /* removed for now (old banner images deleted) — paste back to restore:
   { eyebrow:'This Week', title:'Free delivery on orders over MVR 500', desc:"Order today within Male' and get it delivered by tomorrow.", cta:'Start Shopping', icon:'🚚', imgMobile:'img/home/a-phone.jpeg', imgWeb:'img/home/a-desktop.jpeg' },
-  { eyebrow:'New Arrivals', title:'New products landing every week', desc:'Join our Viber community to be the first to know when new stock arrives.', cta:'Viber Community', icon:'🆕', imgMobile:'img/home/b-phone.jpeg', imgWeb:'img/home/b-desktop.jpeg', link: VIBER_COMMUNITY_LINK || '#' },
+  { eyebrow:'New Arrivals', title:'New products landing every week', desc:'Join our Viber community to be the first to know when new stock arrives.', cta:'Viber Community', icon:'🆕', imgMobile:'img/home/b-phone.jpeg', imgWeb:'img/home/b-desktop.jpeg' },
   { eyebrow:'App', title:'How to<br>Install?', desc:'Add MAZI to your home screen for one-tap access and a faster, app-like experience.', cta:'View', icon:'📲', imgMobile:'img/home/c-phone.jpeg', imgWeb:'img/home/c-desktop.jpeg', action:'install-guide' },
+  { title:'Banner 4', imgWeb:'img/home/d-desktop.jpeg' },
+  { title:'Banner 5', imgWeb:'img/home/e-desktop.jpeg' },
+  { title:'Banner 6', imgWeb:'img/home/f-desktop.jpeg' },
+  */
 ];
 
 /* ---------- State ---------- */
@@ -246,12 +257,20 @@ let ckPickupDayIndex = 0;
 // Authority at MVR 15.42 = USD 1 — this is the standard peg rate used for
 // the shop's MVR -> USD display conversion.
 let USD_PER_MVR = 1 / 15.42; // live from Settings (MVR per 1 USD)
+/* Currency is saved per ACCOUNT ('mazi_currency:<account>'), so two accounts on one device each keep their own
+   MVR / USD choice. Guests (not logged in) use the plain 'mazi_currency' key. */
+function currencyKey(){
+  const id = accountId();
+  return id === 'guest' ? 'mazi_currency' : 'mazi_currency:' + id;
+}
 function getCurrency(){
-  return localStorage.getItem('mazi_currency') || 'MVR';
+  try{ return localStorage.getItem(currencyKey()) === 'USD' ? 'USD' : 'MVR'; }
+  catch(e){ return 'MVR'; }
 }
 function setCurrency(cur){
   if (cur !== 'MVR' && cur !== 'USD') return;
-  localStorage.setItem('mazi_currency', cur);
+  localStorage.setItem(currencyKey(), cur);
+  if (window.MaziPrefs) MaziPrefs.pushCurrency(cur); // save on the account (follows it to other devices)
   const session = getSession();
   if (session) setSession({ ...session, currency: cur });
   syncCurrencyToggleUI();
@@ -439,7 +458,10 @@ window.addEventListener('resize', rafDebounce(positionCurrencyThumbs));
 // currency toggle changes. Past orders/receipts are intentionally left
 // untouched here — they stay in whichever currency they were placed in
 // (order.currency), not the live toggle.
+// Currency changed on another device (live from the account) — redraw prices + toggles.
+window.addEventListener('mazi:currency', ()=>{ try{ refreshVisibleCurrency(); }catch(e){} });
 function refreshVisibleCurrency(){
+  syncCurrencyToggleUI(); // the MVR / USD pills + dropdown label follow whichever account is signed in
   renderProducts();
   renderPopularProducts();
   updateCartUI();
@@ -1161,6 +1183,7 @@ function renderCategoryNav(){
     .sort((a,b)=> a.name.localeCompare(b.name, 'en', {sensitivity:'base'}));
   const hh = CATEGORIES.find(c => c.id === 'household');
   const sidebarItems = [
+    `<li><button type="button" data-cat="all" class="${state.category==='all'?'active':''}">All Categories</button></li>`,
     hh ? householdNavItem(hh) : '',
     ...others.map(c => OPEN_CATS.includes(c.id)
       ? `<li><button data-cat="${c.id}" class="${state.category===c.id?'active':''}">${c.name}</button></li>`
@@ -1173,6 +1196,11 @@ function renderCategoryNav(){
 
   $$('[data-cat]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
+      // Already on this category (and no filter picked) → do nothing, so it can't re-select / reload / double up.
+      if (btn.dataset.cat === state.category && !state.sub){
+        if (btn.dataset.cat !== 'household') closeMenu();
+        return;
+      }
       setCategory(btn.dataset.cat);
       $$('[data-cat]').forEach(b=> b.classList.toggle('active', b.dataset.cat === state.category));
       syncHouseholdNav();
@@ -1212,6 +1240,8 @@ function renderCategoryNav(){
   // Household & Cleaning: pick a filter
   $$('[data-sub]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
+      // Same filter already selected → nothing to do.
+      if (state.category === 'household' && state.sub === btn.dataset.sub){ closeMenu(); return; }
       state.category = 'household';
       state.sub = btn.dataset.sub;
       applyCatView();
@@ -1431,120 +1461,173 @@ function initBrandsTicker(){
 }
 
 
-let heroIndex = 0;
+/* ============ Banner strip ============
+   Whole banners only (4 across on desktop, 2 on tablet, 1 on phone — set in
+   CSS via --bn-per). Next/Prev slides one banner at a time and loops forever
+   (clones of the first/last banners sit at each end, then it silently jumps
+   back). Drag / swipe works too. */
 let heroTimer = null;
+const bn = { rail:null, i:0, N:0, P:1, loop:false, busy:false, jt:null };
+
+function bannerPer(){
+  const v = parseFloat(getComputedStyle($('#hero')).getPropertyValue('--bn-per'));
+  return Math.max(1, Math.round(v) || 1);
+}
+function bannerStep(){
+  const it = bn.rail && bn.rail.querySelector('.banner-item');
+  if (!it) return 0;
+  return it.offsetWidth + (parseFloat(getComputedStyle(bn.rail).columnGap) || 0);
+}
+function setBannerPos(animate, extra){
+  if (!bn.rail) return;
+  bn.rail.style.transition = animate ? '' : 'none';
+  bn.rail.style.transform = `translate3d(${-bn.i * bannerStep() + (extra || 0)}px,0,0)`;
+  if (!animate) void bn.rail.offsetWidth;   // commit the jump before transitions come back
+}
+function bannerSettle(){
+  clearTimeout(bn.jt);
+  bn.busy = false;
+  if (bn.i >= bn.N + bn.P){ bn.i -= bn.N; setBannerPos(false); }
+  else if (bn.i < bn.P){ bn.i += bn.N; setBannerPos(false); }
+}
+function moveBanner(dir){
+  if (!bn.loop || bn.busy) return;
+  bn.busy = true;
+  bn.i += dir;
+  setBannerPos(true);
+  clearTimeout(bn.jt);
+  bn.jt = setTimeout(bannerSettle, 800);    // fallback if transitionend never fires
+}
+
+function bannerItemHtml(s, clone){
+  const src = s.imgWeb || s.img || s.imgMobile || '';
+  const alt = clone ? '' : (s.title || '').replace(/<[^>]*>/g,' ').replace(/"/g,'&quot;').trim();
+  const img = `<img src="${src}" alt="${alt}" draggable="false" decoding="async">`;
+  const bg = ` style="--bn-img:url('${src}')"`;
+  const cl = 'banner-item' + (clone ? ' banner-clone' : '');
+  const aria = clone ? ' aria-hidden="true"' : '';
+  return s.link
+    ? `<a class="${cl}"${bg} href="${s.link}" target="_blank" rel="noopener"${aria}${clone ? ' tabindex="-1"' : ''}>${img}</a>`
+    : `<div class="${cl}"${bg}${aria}${s.action ? ` data-banner-action="${s.action}"` : ''}>${img}</div>`;
+}
+
+function buildBanners(){
+  const track = $('#heroTrack');
+  if (!track) return;
+  const N = HERO_SLIDES.length, P = bannerPer();
+  const loop = N > P;
+  let html = HERO_SLIDES.map(s => bannerItemHtml(s, false)).join('');
+  if (loop){
+    html = HERO_SLIDES.slice(-P).map(s => bannerItemHtml(s, true)).join('')
+         + html
+         + HERO_SLIDES.slice(0, P).map(s => bannerItemHtml(s, true)).join('');
+  }
+  track.innerHTML = `<div class="banner-rail">${html}</div>`;
+  bn.rail = track.firstElementChild;
+  Object.assign(bn, { N, P, loop, busy:false, i: loop ? P : 0 });
+  bn.rail.addEventListener('transitionend', e=>{
+    if (e.target === bn.rail && e.propertyName === 'transform') bannerSettle();
+  });
+  $('#hero').classList.toggle('no-loop', !loop);
+  setBannerPos(false);
+}
 
 function renderHero(){
-  $('#heroTrack').innerHTML = HERO_SLIDES.map(s => {
-    const hasResponsiveImg = !!(s.imgMobile && s.imgWeb);
-    const hasImg = hasResponsiveImg || !!s.img;
-    const slideStyle = hasResponsiveImg
-      ? `--hero-bg-mobile:url('${s.imgMobile}');--hero-bg-web:url('${s.imgWeb}')`
-      : (s.img ? `background-image:url('${s.img}')` : '');
-    return `
-    <div class="hero-slide${hasImg ? ' has-img' : ''}${hasResponsiveImg ? ' has-responsive-img' : ''}" style="${slideStyle}">
-      ${hasImg
-        ? ``
-        : `<div class="hero-visual">${s.icon}</div>`}
-    </div>
-  `;
-  }).join('');
+  const track = $('#heroTrack'), strip = $('#hero');
+  if (!track) return;
+  buildBanners();
 
-  $('#heroDots').innerHTML = HERO_SLIDES.map((_,i)=>`<button data-i="${i}" class="${i===0?'active':''}"></button>`).join('')
-    + `<span class="hero-dot-highlight"></span>`;
+  $('#bannerPrev').addEventListener('click', ()=>{ moveBanner(-1); startHeroAuto(); });
+  $('#bannerNext').addEventListener('click', ()=>{ moveBanner(1);  startHeroAuto(); });
+  window.addEventListener('resize', rafDebounce(()=>{
+    if (bannerPer() !== bn.P) buildBanners(); else setBannerPos(false);
+  }));
 
-  $$('#heroDots button').forEach(b=>{
-    b.addEventListener('click', ()=> goToSlide(parseInt(b.dataset.i)));
+  // drag / swipe
+  let id = null, sx = 0, sy = 0, dx = 0, dragging = false, justDragged = false;
+  track.addEventListener('pointerdown', e=>{
+    if (!bn.loop || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    id = e.pointerId; sx = e.clientX; sy = e.clientY; dx = 0; dragging = false;
   });
-
-  positionHeroDotHighlight();
-  window.addEventListener('resize', rafDebounce(positionHeroDotHighlight));
-
-  startHeroAuto();
-  initHeroSwipe();
-}
-
-// Swipe (touch) / drag (mouse) the hero banner left and right. The track follows
-// the finger, then snaps to the next/previous slide (wrapping around at the ends).
-function initHeroSwipe(){
-  const hero = $('#hero'), track = $('#heroTrack');
-  if (!hero || !track || hero.dataset.swipe || HERO_SLIDES.length < 2) return;
-  hero.dataset.swipe = '1';
-
-  let id = null, startX = 0, startY = 0, startT = 0, dx = 0, dragging = false, justDragged = false;
-
-  function finish(cancelled){
-    const wasDragging = dragging;
-    id = null; dragging = false;
-    if (!wasDragging) return;
-    justDragged = true; setTimeout(()=>{ justDragged = false; }, 0);
-    const w = hero.offsetWidth || 1;
-    const dt = Math.max(1, performance.now() - startT);
-    const v = dx / dt;                       // px per ms
-    const far = Math.min(80, w * 0.18);
-    let target = heroIndex;
-    if (!cancelled){
-      if (dx < -far || (v < -0.45 && dx < -12)) target = heroIndex + 1;
-      else if (dx > far || (v > 0.45 && dx > 12)) target = heroIndex - 1;
-    }
-    const n = HERO_SLIDES.length;
-    target = (target + n) % n;
-    hero.classList.remove('is-dragging');
-    goToSlide(target);                       // also restarts autoplay
-  }
-
-  hero.addEventListener('pointerdown', e=>{
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    id = e.pointerId; startX = e.clientX; startY = e.clientY;
-    startT = performance.now(); dx = 0; dragging = false;
-  });
-
-  hero.addEventListener('pointermove', e=>{
+  track.addEventListener('pointermove', e=>{
     if (e.pointerId !== id) return;
-    const mx = e.clientX - startX, my = e.clientY - startY;
+    const mx = e.clientX - sx, my = e.clientY - sy;
     if (!dragging){
       if (Math.abs(mx) < 6 && Math.abs(my) < 6) return;
-      if (Math.abs(my) > Math.abs(mx)){ id = null; return; }   // vertical scroll — leave it alone
-      dragging = true;
-      clearInterval(heroTimer);
-      hero.classList.add('is-dragging');
-      try{ hero.setPointerCapture(id); }catch(_){}
+      if (Math.abs(my) > Math.abs(mx)){ id = null; return; }
+      if (bn.busy){ id = null; return; }
+      dragging = true; clearInterval(heroTimer);
+      try{ track.setPointerCapture(id); }catch(_){}
     }
     dx = mx;
-    const last = HERO_SLIDES.length - 1;
-    const off = ((heroIndex === 0 && mx > 0) || (heroIndex === last && mx < 0)) ? mx * 0.35 : mx;
-    track.style.transform = `translateX(calc(-${heroIndex * 100}% + ${off}px))`;
+    setBannerPos(false, dx);
   });
+  const end = e=>{
+    if (e.pointerId !== id) return;
+    id = null;
+    if (!dragging) return;
+    dragging = false; justDragged = true; setTimeout(()=>{ justDragged = false; }, 0);
+    const far = Math.min(60, bannerStep() * 0.2);
+    if (dx < -far) moveBanner(1);
+    else if (dx > far) moveBanner(-1);
+    else { bn.rail.style.transition = ''; setBannerPos(true); }
+    startHeroAuto();
+  };
+  track.addEventListener('pointerup', end);
+  track.addEventListener('pointercancel', end);
+  track.addEventListener('click', e=>{ if (justDragged){ e.stopPropagation(); e.preventDefault(); } }, true);
 
-  hero.addEventListener('pointerup', e=>{ if (e.pointerId === id) finish(false); });
-  hero.addEventListener('pointercancel', e=>{ if (e.pointerId === id) finish(true); });
-  // a drag that ends over a dot/slide shouldn't also count as a click
-  hero.addEventListener('click', e=>{ if (justDragged){ e.stopPropagation(); e.preventDefault(); } }, true);
-}
+  // tap a banner (not the Viber link one) → big view with an X to close
+  track.addEventListener('click', e=>{
+    const item = e.target.closest && e.target.closest('.banner-item:not(a)');
+    if (!item) return;
+    const img = item.querySelector('img');
+    if (!img || !img.naturalWidth) return;          // picture failed to load — nothing to show
+    openBannerLightbox(img.currentSrc || img.src, img.alt);
+  });
+  initBannerLightbox();
 
-function positionHeroDotHighlight(){
-  const container = $('#heroDots');
-  const highlight = container && container.querySelector('.hero-dot-highlight');
-  const activeBtn = container && container.querySelector('button.active');
-  if (!container || !highlight || !activeBtn) return;
-  const hw = highlight.offsetWidth;
-  const left = activeBtn.offsetLeft + (activeBtn.offsetWidth/2) - (hw/2);
-  highlight.style.transform = `translate(${left}px, -50%)`;
-}
-
-function goToSlide(i){
-  heroIndex = i;
-  $('#heroTrack').style.transform = `translateX(-${i*100}%)`;
-  $$('#heroDots button').forEach((b,idx)=> b.classList.toggle('active', idx===i));
-  positionHeroDotHighlight();
+  // pause the auto-slide while the person is pointing at / touching the banners
+  ['mouseenter','focusin'].forEach(ev => strip.addEventListener(ev, ()=> clearInterval(heroTimer)));
+  ['mouseleave','focusout'].forEach(ev => strip.addEventListener(ev, startHeroAuto));
   startHeroAuto();
+}
+
+/* ---- Banner lightbox ---- */
+function openBannerLightbox(src, alt){
+  const box = $('#bannerLightbox'), img = $('#bannerLightboxImg');
+  if (!box || !img) return;
+  clearInterval(heroTimer);
+  img.src = src; img.alt = alt || '';
+  box.hidden = false;
+  void box.offsetWidth;                                // let the fade-in run
+  box.classList.add('open');
+  document.body.classList.add('banner-lb-open');
+  $('#bannerLightboxClose').focus({ preventScroll:true });
+}
+function closeBannerLightbox(){
+  const box = $('#bannerLightbox');
+  if (!box || box.hidden) return;
+  box.classList.remove('open');
+  document.body.classList.remove('banner-lb-open');
+  setTimeout(()=>{ if (!box.classList.contains('open')){ box.hidden = true; $('#bannerLightboxImg').src = ''; } }, 220);
+  startHeroAuto();
+}
+let bannerLbReady = false;
+function initBannerLightbox(){
+  if (bannerLbReady) return;
+  bannerLbReady = true;
+  const box = $('#bannerLightbox');
+  if (!box) return;
+  $('#bannerLightboxClose').addEventListener('click', closeBannerLightbox);
+  box.addEventListener('click', e=>{ if (e.target === box) closeBannerLightbox(); });   // tap outside the picture
+  document.addEventListener('keydown', e=>{ if (e.key === 'Escape') closeBannerLightbox(); });
 }
 
 function startHeroAuto(){
   clearInterval(heroTimer);
-  heroTimer = setInterval(()=>{
-    goToSlide((heroIndex+1)%HERO_SLIDES.length);
-  }, 5000);
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  heroTimer = setInterval(()=> moveBanner(1), 4000);
 }
 
 /* ============ Product grid ============ */
@@ -2064,8 +2147,12 @@ function scrollSimilarCarousel(dir){
   const track = $('#similarProductsGrid');
   if (!track) return;
   const card = track.querySelector('.product-card');
-  const step = card ? card.getBoundingClientRect().width + 16 : 220;
-  track.scrollBy({ left: dir * step * 2, behavior: 'smooth' });
+  const gap = parseFloat(getComputedStyle(track).columnGap || getComputedStyle(track).gap) || 16;
+  const cardW = card ? card.getBoundingClientRect().width : 220;
+  const step = cardW + gap;
+  // move one "page" of whole cards (how many fit depends on the track width)
+  const per = Math.max(1, Math.floor((track.clientWidth + gap) / step));
+  track.scrollBy({ left: dir * step * per, behavior: 'smooth' });
 }
 
 function renderOtherProducts(p){
@@ -2257,6 +2344,14 @@ function bindImageQuickViewZoom(){
   const wrap = $('.image-view-wrap');
   const img = $('#imageViewImg');
   if (!wrap || !img) return;
+
+  // Tap the dark area around the photo (when not zoomed in) or press Esc → close, like the banner lightbox
+  wrap.addEventListener('click', (e)=>{
+    if (e.target === wrap && ivState.zoom <= 1.01) closeImageQuickView();
+  });
+  document.addEventListener('keydown', (e)=>{
+    if (e.key === 'Escape' && $('#imageView').classList.contains('open')) closeImageQuickView();
+  });
 
   // Mouse wheel / trackpad zoom (desktop)
   wrap.addEventListener('wheel', (e)=>{
@@ -3045,6 +3140,7 @@ function mergeGuestCartIntoAccount(){
 function setSession(data){
   localStorage.setItem('mazi_session', JSON.stringify(data));
   if (window.MaziTheme) MaziTheme.apply(false); // logged in → apply the user's saved theme
+  if (window.MaziPrefs) MaziPrefs.sync();      // pull this account's theme + currency and listen for live changes
   mergeGuestCartIntoAccount();
   state.recentSearches = loadRecentSearches();
   state.cart = loadCart();
@@ -3061,6 +3157,7 @@ function clearSession(){
   localStorage.removeItem('mazi_session');
   try{ sessionStorage.removeItem('mazi_recent_searches_guest'); }catch(e){} // next person on this device starts clean
   if (window.MaziTheme) MaziTheme.apply(false); // logged out → back to light
+  if (window.MaziPrefs) MaziPrefs.stop();
   state.recentSearches = loadRecentSearches();
   state.cart = loadCart();
   refreshVisibleCurrency(); // re-renders product grid + open product detail so Add to Cart / Added-to-cart state resets back to the guest cart
@@ -5076,7 +5173,8 @@ function applySiteConfig(cfg){
   }
   if (badge){ renderProducts(); renderPopularProducts(); }
   const f = Number(cfg.free_delivery_over_mvr);
-  if (cfg.free_delivery_over_mvr != null && isFinite(f)) HERO_SLIDES[0].title = 'Free delivery on orders over MVR ' + f;
+  const freeSlide = HERO_SLIDES.find(s => s.eyebrow === 'This Week');
+  if (freeSlide && cfg.free_delivery_over_mvr != null && isFinite(f)) freeSlide.title = 'Free delivery on orders over MVR ' + f;
   if (money) refreshVisibleCurrency();
   if (islands && $('#cdIsland')) renderDeliveryEstimate();
 }
@@ -5307,6 +5405,11 @@ function init(){
 
   $$('.quick-cat-card').forEach(btn=>{
     btn.addEventListener('click', ()=>{
+      // Already on this category (and no filter picked) → do nothing, so it can't re-select / reload / double up.
+      if (btn.dataset.cat === state.category && !state.sub){
+        if (btn.dataset.cat !== 'household') closeMenu();
+        return;
+      }
       setCategory(btn.dataset.cat);
       renderCategoryNav();
       renderProductsLoading();
@@ -5314,13 +5417,30 @@ function init(){
     });
   });
 
-  const popularViewAllBtn = $('#popularViewAllBtn');
-  if (popularViewAllBtn) popularViewAllBtn.addEventListener('click', ()=>{
-    setCategory('all');
-    renderCategoryNav();
-    renderProductsLoading();
-    scrollToCatalog();
-  });
+  // Popular Products: back / next arrows scroll the row by whole cards
+  const popularGrid = $('#popularProductsGrid');
+  const popularPrev = $('#popularPrevBtn');
+  const popularNext = $('#popularNextBtn');
+  if (popularGrid && popularPrev && popularNext){
+    const updatePopularArrows = ()=>{
+      popularPrev.disabled = popularGrid.scrollLeft <= 4;
+      popularNext.disabled = popularGrid.scrollLeft >= popularGrid.scrollWidth - popularGrid.clientWidth - 4;
+    };
+    const scrollPopular = (dir)=>{
+      const card = popularGrid.querySelector('.product-card');
+      if (!card) return;
+      const gap = parseFloat(getComputedStyle(popularGrid).columnGap || getComputedStyle(popularGrid).gap) || 16;
+      const step = card.getBoundingClientRect().width + gap;
+      const per = Math.max(1, Math.floor((popularGrid.clientWidth + gap) / step));
+      popularGrid.scrollBy({ left: dir * step * per, behavior: 'smooth' });
+    };
+    popularPrev.addEventListener('click', ()=> scrollPopular(-1));
+    popularNext.addEventListener('click', ()=> scrollPopular(1));
+    popularGrid.addEventListener('scroll', updatePopularArrows, { passive:true });
+    window.addEventListener('resize', updatePopularArrows);
+    new MutationObserver(updatePopularArrows).observe(popularGrid, { childList:true });
+    updatePopularArrows();
+  }
 
   // homeViberCtaBtn is now a direct <a href="viber://..."> link (no popup) —
   // update the href in index.html once you have the real Viber Community link.

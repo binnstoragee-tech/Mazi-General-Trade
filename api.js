@@ -466,7 +466,7 @@
   }
 
   var PROFILE_FIELDS = ['name', 'last_name', 'dob', 'email', 'mobile', 'account_type', 'business_type', 'business_name', 'gst_tin',
-                        'atoll', 'city', 'onboarded', 'notifications_enabled'];
+                        'atoll', 'city', 'onboarded', 'notifications_enabled', 'theme', 'currency'];
   function updateProfile(fields) {
     return run(function () {
       var patch = {};
@@ -718,6 +718,22 @@
       .subscribe();
     return function unsubscribe() {
       try { getClient().removeChannel(channel); } catch (e) {}
+    };
+  }
+
+  // Live changes to the signed-in shopper's OWN profile row (theme / currency set on another device).
+  // Needs supabase/64_profiles_theme_currency.sql and profiles in the realtime publication.
+  function subscribeMyProfile(cb) {
+    var channel = null, stopped = false;
+    currentUserId().then(function (uid) {
+      if (stopped) return;
+      channel = getClient().channel('my-profile-' + uid)
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles', filter: 'id=eq.' + uid }, function (payload) { cb(payload); })
+        .subscribe();
+    }).catch(function () {});
+    return function unsubscribe() {
+      stopped = true;
+      try { if (channel) getClient().removeChannel(channel); } catch (e) {}
     };
   }
 
@@ -1233,7 +1249,7 @@
     listShops: listShops, subscribeShops: subscribeShops, addShop: addShop, updateShop: updateShop, getActiveShopId: getActiveShopId, setActiveShopId: setActiveShopId,
     getProfile: getProfile, claimAdminSignup: claimAdminSignup, updateProfile: updateProfile, updateStaffName: updateStaffName, completeOnboarding: completeOnboarding, deleteAccount: deleteAccount,
     uploadPaymentSlip: uploadPaymentSlip, createOrder: createOrder, listOrders: listOrders, getOrder: getOrder,
-    cancelOrder: cancelOrder, subscribeOrders: subscribeOrders, subscribeAdminOrders: subscribeAdminOrders, subscribeProducts: subscribeProducts, subscribeProfiles: subscribeProfiles,
+    cancelOrder: cancelOrder, subscribeOrders: subscribeOrders, subscribeAdminOrders: subscribeAdminOrders, subscribeProducts: subscribeProducts, subscribeProfiles: subscribeProfiles, subscribeMyProfile: subscribeMyProfile,
     adminListOrders: adminListOrders, adminSetOrderStatus: adminSetOrderStatus,
     adminTrashOrder: adminTrashOrder, adminRestoreOrder: adminRestoreOrder, adminPurgeOrder: adminPurgeOrder,
     adminListShops: adminListShops, adminSetShopStatus: adminSetShopStatus, adminListProfileChanges: adminListProfileChanges,
