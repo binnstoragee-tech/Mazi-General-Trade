@@ -3037,7 +3037,7 @@
     return {
       name: CFG.store_name, addr: CFG.store_addr,
       phone: CFG.store_phone, email: CFG.store_email, gstTin: CFG.store_gst_tin,
-      logo: 'img/icon-192.png', mvrIcon: 'img/mvr-icon-black.png'
+      logo: 'img/logo-green.png', mvrIcon: 'img/mvr-icon-black.png'
     };
   }
   function openPrintable(html) {

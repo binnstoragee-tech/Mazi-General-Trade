@@ -2312,9 +2312,15 @@ function renderProductDetail(p){
   bindCardSlot($('#productDetailCard .pd-actions'));
 }
 
-// Same-category products shown in the "Similar Products" carousel (max 8).
+// "Similar Products" carousel (max 8).
+// 1) products in the SAME sub-category (same grouping as the category page, productSub)
+// 2) then the rest of the same main category to fill the carousel
 function getSimilarProducts(p){
-  return PRODUCTS.filter(x => x.cat === p.cat && x.id !== p.id).slice(0, 8);
+  const sub = productSub(p);
+  const others = PRODUCTS.filter(x => x.cat === p.cat && x.id !== p.id);
+  const same = sub ? others.filter(x => productSub(x) === sub) : [];
+  const rest = others.filter(x => !same.includes(x));
+  return same.concat(rest).slice(0, 8);
 }
 function renderSimilarProducts(p){
   const similar = getSimilarProducts(p);

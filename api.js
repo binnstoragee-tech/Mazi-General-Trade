@@ -206,6 +206,44 @@
       return getClient().rpc('admin_add_category', { p_name: String(name || '').trim() }).then(unwrap);
     });
   }
+  // rename / delete a category (needs supabase/81_admin_edit_category.sql)
+  function adminRenameCategory(id, name) {
+    return run(function () {
+      return getClient().rpc('admin_rename_category', { p_id: String(id), p_name: String(name || '').trim() }).then(unwrap);
+    });
+  }
+  function adminDeleteCategory(id) {
+    return run(function () {
+      return getClient().rpc('admin_delete_category', { p_id: String(id) }).then(unwrap);
+    });
+  }
+  // sub-categories (Household & Cleaning filters) — needs supabase/82_sub_categories.sql
+  function listSubCategories() {
+    return run(function () {
+      return getClient().from('sub_categories').select('id,category_id,name').order('sort_order').then(unwrap);
+    });
+  }
+  function adminAddSubCategory(categoryId, name) {
+    return run(function () {
+      return getClient().rpc('admin_add_sub_category', { p_category_id: String(categoryId), p_name: String(name || '').trim() }).then(unwrap);
+    });
+  }
+  function adminRenameSubCategory(id, name) {
+    return run(function () {
+      return getClient().rpc('admin_rename_sub_category', { p_id: String(id), p_name: String(name || '').trim() }).then(unwrap);
+    });
+  }
+  function adminDeleteSubCategory(id) {
+    return run(function () {
+      return getClient().rpc('admin_delete_sub_category', { p_id: String(id) }).then(unwrap);
+    });
+  }
+  function subscribeSubCategories(cb) {
+    var channel = getClient().channel('sub-categories-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sub_categories' }, function () { try { cb(); } catch (e) {} })
+      .subscribe();
+    return function unsubscribe() { try { getClient().removeChannel(channel); } catch (e) {} };
+  }
   // live: fires when a category is added / renamed / removed (the SQL file also switches realtime on for the table)
   function subscribeCategories(cb) {
     var channel = getClient().channel('categories-live')
@@ -233,7 +271,9 @@
           // always resolve to the known img/household&cleaning/<id>.png
           // convention that every current product photo actually uses.
           var isUploadedUrl = p.image_url && /^https?:\/\//i.test(p.image_url);
-          out.img = isUploadedUrl ? p.image_url : ('img/household&cleaning/' + p.id + '.png');
+          // Photos added later as WebP (img/household&cleaning/<code>.webp) are trusted as-is.
+          var isLocalWebp = p.image_url && /^img\/[^?#]+\.webp$/i.test(p.image_url);
+          out.img = (isUploadedUrl || isLocalWebp) ? p.image_url : ('img/household&cleaning/' + p.id + '.png');
           return out;
         });
       });
@@ -1255,7 +1295,7 @@
     normalizeMobile: normalizeMobile,
     statusIndex: statusIndex,
     ORDER_STATUSES: ORDER_STATUSES,
-    getConfig: getConfig, subscribeConfig: subscribeConfig, listCategories: listCategories, adminAddCategory: adminAddCategory, subscribeCategories: subscribeCategories, listProducts: listProducts,
+    getConfig: getConfig, subscribeConfig: subscribeConfig, listCategories: listCategories, adminAddCategory: adminAddCategory, adminRenameCategory: adminRenameCategory, adminDeleteCategory: adminDeleteCategory, listSubCategories: listSubCategories, adminAddSubCategory: adminAddSubCategory, adminRenameSubCategory: adminRenameSubCategory, adminDeleteSubCategory: adminDeleteSubCategory, subscribeSubCategories: subscribeSubCategories, subscribeCategories: subscribeCategories, listProducts: listProducts,
     sendOtp: sendOtp, verifyOtp: verifyOtp, getCaptchaToken: getCaptchaToken, signInWithPassword: signInWithPassword,
     signUpWithPassword: signUpWithPassword, resendConfirmation: resendConfirmation,
     signInWithGoogle: signInWithGoogle,

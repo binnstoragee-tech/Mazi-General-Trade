@@ -1,0 +1,63 @@
+/* Product grid loading states (matches BHM Traders style: plain gray tiles) */
+.product-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+/* One gray tile per product, no border, no white card */
+.pg-skeleton {
+  background: #ececec;
+  border-radius: 6px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  min-height: 300px;
+  overflow: hidden;
+  position: relative;
+}
+
+/* Soft moving highlight across the tile */
+.pg-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.55) 50%, transparent 100%);
+  transform: translateX(-100%);
+  animation: pg-shimmer 1.6s ease-in-out infinite;
+}
+
+/* Image block fills the top, text lines sit at the bottom */
+.pg-sk-img {
+  flex: 1;
+  background: #e2e2e2;
+  border-radius: 4px;
+  margin-bottom: 14px;
+}
+.pg-sk-line {
+  height: 12px;
+  background: #d8d8d8;
+  border-radius: 4px;
+  margin-bottom: 8px;
+}
+.pg-sk-line.short { width: 55%; }
+
+@keyframes pg-shimmer {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+/* Fade the real cards in once every image is loaded */
+.product-grid.is-ready > * {
+  animation: pg-fade-in 0.3s ease both;
+}
+
+@keyframes pg-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pg-skeleton::after { animation: none; }
+  .product-grid.is-ready > * { animation: none; }
+}
