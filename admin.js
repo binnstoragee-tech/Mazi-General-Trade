@@ -2861,6 +2861,10 @@
     var h = '<h1>Walk-in / POS</h1><p class="lead">Ring up an in-person sale, or make a quotation first and confirm it later.</p>' +
       '<div class="pos-wrap">' +
         '<div class="pos-col">' +
+          '<div style="font-size:12.5px;color:#7a5200;background:#fff7e0;border:1px solid #f0d58a;border-radius:8px;padding:8px 10px;margin:0 0 10px;line-height:1.5">' +
+            '<div>Note: All products are sold by <b>carton</b>. Per-piece sales are not available here.</div>' +
+            '<div style="margin-top:6px">Walk-in sales and online orders must also be recorded in <a href="https://app.ewitypos.com/auth/login" target="_blank" rel="noopener" style="color:#0b5cad;font-weight:700;text-decoration:underline">Ewitty</a> or ' +
+            '<a href="https://www.ad-flare.org/pos" target="_blank" rel="noopener" style="color:#0b5cad;font-weight:700;text-decoration:underline">AdFlare</a>.</div></div>' +
           '<div class="pos-search-row"><div class="field" style="margin-bottom:0;flex:1;min-width:0"><input class="inp" id="posSearch" placeholder="Search product name or code…" value="' + esc(POS.q) + '"></div>' +
             '<div class="pos-curdd" id="posCurDD" title="Show prices in">' + posCurBtnsHtml() + '</div></div>' +
           '<div class="pos-list">' + posProductResultsHtml() + '</div>' +

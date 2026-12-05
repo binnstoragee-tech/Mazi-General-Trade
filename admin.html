@@ -12,15 +12,33 @@
   function mode() { var m = get(KM, 'light'); return (m === 'dark' || m === 'system') ? m : 'light'; }   /* light is the default */
   function accent() { var a = get(KA, 'green'); return ACCENTS.indexOf(a) > -1 ? a : 'green'; }
   function resolved() { var m = mode(); return m === 'system' ? (mq && mq.matches ? 'dark' : 'light') : m; }
+  /* Where the change starts: the control the shopper just tapped (same as the storefront). */
+  var origin = null;
+  document.addEventListener('click', function (e) {
+    var el = e.target && e.target.closest ? e.target.closest('[data-st-theme],[data-st-accent],[data-theme-switch],[data-theme-menu]') : null;
+    if (el) origin = { x: e.clientX, y: e.clientY, el: el };
+  }, true);
   function apply(animate) {
     var h = document.documentElement;
     var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var o = origin; origin = null;
     if (animate && document.startViewTransition && document.body && !reduce) {
-      /* whole-UI theme change: the new theme is revealed from the top down with a fade (compositor-only) */
+      /* whole-UI theme change: the new theme grows out of the tapped control as a circle that fades in
+         (clip-path + opacity only, GPU friendly), same as the storefront dark mode */
       try {
+        var vw = window.innerWidth, vh = window.innerHeight;
+        var x = o && (o.x || o.y) ? o.x : vw / 2, y = o && (o.x || o.y) ? o.y : vh / 2;
+        if (o && !o.x && !o.y && o.el && o.el.getBoundingClientRect) { var r0 = o.el.getBoundingClientRect(); x = r0.left + r0.width / 2; y = r0.top + r0.height / 2; }
+        var rad = Math.hypot(Math.max(x, vw - x), Math.max(y, vh - y));
         h.classList.add('theme-vt');
         var vt = document.startViewTransition(function () { paint(); });
         var done = function () { h.classList.remove('theme-vt'); };
+        vt.ready.then(function () {
+          h.animate(
+            { clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + rad + 'px at ' + x + 'px ' + y + 'px)'], opacity: [0.25, 1] },
+            { duration: 650, easing: 'cubic-bezier(.4,0,.2,1)', pseudoElement: '::view-transition-new(root)' }
+          );
+        }, function () {});
         vt.finished.then(done, done);
         return;
       } catch (e) { h.classList.remove('theme-vt'); }
@@ -1393,7 +1411,7 @@ html[data-theme="dark"] .seg button.active{background:var(--gray-100);box-shadow
 ::view-transition-group(root){animation-duration:.75s}
 html.theme-vt::view-transition-old(root),html.theme-vt::view-transition-new(root){animation:none;mix-blend-mode:normal;will-change:clip-path,opacity}
 html.theme-vt::view-transition-old(root){z-index:1}
-html.theme-vt::view-transition-new(root){z-index:2;animation:theme-sweep .75s cubic-bezier(.4,0,.2,1) both}
+html.theme-vt::view-transition-new(root){z-index:2;animation:none}
 @keyframes theme-sweep{from{clip-path:inset(0 0 100% 0);opacity:.2}to{clip-path:inset(0 0 0 0);opacity:1}}
 @media (prefers-reduced-motion:reduce){html.theme-vt::view-transition-new(root){animation:none}}
 }
@@ -1962,7 +1980,6 @@ html .sw input:focus-visible+i{outline:2px solid var(--ui-switch-on)}
       <button data-view="stock"><svg viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg><span>Inventory</span></button>
       <button data-view="categories" id="navCategoriesBtn"><svg viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg><span>Categories</span></button>
       <button data-view="pos" id="navPosBtn"><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="13" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 12h20"/></svg><span>Walk-in / POS</span></button>
-      <button data-view="customers" id="navCustomersBtn" class="hidden"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Customers</span></button>
       <button data-view="accounts" id="navAccountsBtn" class="hidden"><svg viewBox="0 0 24 24"><path d="M4 21V8l8-5 8 5v13"/><path d="M9 21v-6h6v6"/></svg><span>Accounts</span><em class="cnt hidden" id="navShopCnt">0</em></button>
       <button data-view="staffaccess" id="navStaffAccessBtn" class="hidden"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3.2 8.5-7 10-3.8-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><span>Admin Access</span><em class="cnt hidden" id="navStaffReqCnt">0</em></button>
       <button data-view="recycle" id="navRecycleBtn" class="hidden"><svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg><span>Recycle Bin</span><em class="cnt hidden" id="navRecycleCnt">0</em></button>
