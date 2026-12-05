@@ -772,6 +772,40 @@ a{color:var(--accent-ink)}
 .cust-table.is-history .cust-name b{color:var(--ink-soft)}
 .cust-table.is-history .cust-av{background:var(--gray-100);color:var(--ink-soft)}
 .cust-row button{text-align:center}
+
+/* ---- Categories page ---- */
+.catg-add{display:flex;gap:10px;align-items:center;margin:0 0 16px;max-width:520px}
+.catg-add .inp{flex:1;min-width:0}
+.catg-add .btn{flex:0 0 auto;margin-top:0}
+.catg-table{width:100%;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--white)}
+.catg-head,.catg-row{display:grid;grid-template-columns:minmax(200px,3fr) minmax(90px,1fr) 120px;column-gap:20px;align-items:center;padding:12px 20px;font-size:13px}
+.catg-head{background:var(--gray-50);font-size:11px;color:var(--ink-soft);font-weight:700;text-transform:uppercase;letter-spacing:.03em;border-bottom:1px solid var(--line)}
+.catg-row{border-bottom:1px solid var(--line)}
+.catg-row:last-child{border-bottom:0}
+.catg-row .inp{width:100%;min-width:0;font-weight:600}
+.catg-row .catg-n{font-variant-numeric:tabular-nums;color:var(--ink-soft)}
+.catg-row .catg-act{display:flex;justify-content:flex-end;gap:8px}
+.catg-row .catg-del{display:inline-flex;align-items:center;justify-content:center;padding:0;width:32px;height:32px;color:var(--red);border-color:var(--line)}
+.catg-row .catg-del svg{width:15px;height:15px}
+.catg-row .catg-del:hover:not(:disabled){background:var(--red-bg);border-color:var(--red)}
+.catg-row .catg-del:disabled{opacity:.35;cursor:not-allowed}
+.catg-row small{display:block;color:var(--ink-soft);font-size:11px;margin-top:3px}
+.catg-row .catg-tog{display:inline-flex;align-items:center;gap:6px;padding:0 10px;height:32px;font-size:12px;font-weight:600;color:var(--ink-soft)}
+.catg-row .catg-tog svg{width:14px;height:14px;transition:transform .2s}
+.catg-row .catg-tog.open svg{transform:rotate(180deg)}
+@media (max-width:640px){.catg-row .catg-tog span{display:none}}
+.catg-subs{background:var(--gray-50);border-bottom:1px solid var(--line);padding:10px 0 8px}
+.catg-subs-h{padding:2px 20px 8px 44px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--ink-soft)}
+.catg-subs-h span{font-weight:500;text-transform:none;letter-spacing:0;margin-left:6px}
+.catg-subs .catg-add{margin:0 20px 8px 44px;max-width:480px}
+.catg-subs .catg-row{padding:8px 20px 8px 44px;border-bottom:0}
+.catg-subs .catg-row .inp{background:var(--white)}
+.catg-err{color:var(--red);font-size:12.5px;min-height:16px;margin:-8px 0 10px}
+@media (max-width:640px){
+  .catg-head{display:none}
+  .catg-row{grid-template-columns:1fr auto;row-gap:6px;padding:12px 14px}
+  .catg-row .catg-n{grid-column:1}
+}
 @media (max-width:640px){
   .cust-head{display:none}
   .cust-row{grid-template-columns:1fr 1fr auto;grid-template-areas:"name name act" "mob out spent";row-gap:8px;padding:12px 14px}
@@ -1925,7 +1959,8 @@ html .sw input:focus-visible+i{outline:2px solid var(--ui-switch-on)}
       <button data-view="dashboard"><svg viewBox="0 0 24 24"><rect x="3" y="10" width="4" height="11" rx="1"/><rect x="10" y="5" width="4" height="16" rx="1"/><rect x="17" y="13" width="4" height="8" rx="1"/></svg><span>Dashboard</span></button>
       <button data-view="live"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>Online Orders</span><em class="cnt hidden" id="navCnt">0</em></button>
       <button data-view="history"><svg viewBox="0 0 24 24"><path d="M6 2h9l3 3v17l-2.5-1.5L13 22l-2.5-1.5L8 22 6 20.5z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg><span>Order History</span></button>
-      <button data-view="stock"><svg viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg><span>Stock</span></button>
+      <button data-view="stock"><svg viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg><span>Inventory</span></button>
+      <button data-view="categories" id="navCategoriesBtn"><svg viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg><span>Categories</span></button>
       <button data-view="pos" id="navPosBtn"><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="13" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 12h20"/></svg><span>Walk-in / POS</span></button>
       <button data-view="customers" id="navCustomersBtn" class="hidden"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Customers</span></button>
       <button data-view="accounts" id="navAccountsBtn" class="hidden"><svg viewBox="0 0 24 24"><path d="M4 21V8l8-5 8 5v13"/><path d="M9 21v-6h6v6"/></svg><span>Accounts</span><em class="cnt hidden" id="navShopCnt">0</em></button>

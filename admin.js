@@ -419,6 +419,7 @@
     startPolling();
     startOrdersRealtime();
     startProductsRealtime();
+    startCategoriesRealtime();
     startProfilesRealtime();   // every staff login: keeps the Created-by list live
     if (isSuperAdmin(profile)) startShopsRealtime();
     syncNameFromSignup(profile);
@@ -535,6 +536,7 @@
   function stopOrdersRealtime() {
     if (stopOrdersRealtimeFn) { stopOrdersRealtimeFn(); stopOrdersRealtimeFn = null; }
     stopProductsRealtime();
+    stopCategoriesRealtime();
   }
   // ---- Stock, live: every order (storefront, walk-in) takes units off products.stock_qty in the
   // database; this makes that change show on the Stock page, the dashboard stock counts and the
@@ -547,7 +549,7 @@
       clearTimeout(productsTimer);
       productsTimer = setTimeout(function () {
         loadStock().then(function () {
-          if (S.view !== 'stock' && S.view !== 'dashboard' && S.view !== 'pos') return;
+          if (S.view !== 'stock' && S.view !== 'dashboard' && S.view !== 'pos' && S.view !== 'categories') return;
           // don't wipe a number the staff member is typing right now - the data is already fresh for the next render
           var ae = document.activeElement, panel = $('panel');
           if (ae && panel && panel.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
@@ -846,7 +848,8 @@
     busy = true; lastLoadFailed = false;
     var jobs = [loadOrders(initial)];
     if (initial) jobs.push(loadSettings());
-    if (S.view === 'stock' || S.view === 'dashboard' || S.view === 'pos' || S.view === 'recycle' || initial) jobs.push(loadStock());
+    if (initial || S.view === 'categories') jobs.push(loadCategories());
+    if (S.view === 'stock' || S.view === 'categories' || S.view === 'dashboard' || S.view === 'pos' || S.view === 'recycle' || initial) jobs.push(loadStock());
     if (isSuperAdmin(S.profile) && (S.view === 'accounts' || initial)) jobs.push(loadShops(), loadProfileChanges());
     if (isSuperAdmin(S.profile) && (S.view === 'accounts' || S.view === 'staffaccess' || initial)) jobs.push(loadAccounts());
     if (initial || S.view === 'live' || S.view === 'history') jobs.push(loadStaffList());
@@ -972,7 +975,7 @@
     var cuBtn = $('navCustomersBtn'); if (cuBtn) cuBtn.classList.toggle('hidden', !isSuperAdmin(S.profile));
     var staffRequests = isSuperAdmin(S.profile) ? S.accounts.filter(isStaffRequest).length : 0;
     var sr = $('navStaffReqCnt'); if (sr) { sr.textContent = badgeText(staffRequests); sr.classList.toggle('hidden', !staffRequests); }
-    $('search').placeholder = S.view === 'stock' ? 'Search products' : (S.view === 'accounts' ?
+    $('search').placeholder = S.view === 'stock' ? 'Search products' : (S.view === 'categories' ? 'Search categories' : S.view === 'accounts' ?
       (S.tab.accountsGroup === 'customer' ? 'Search name or email' : 'Search account, owner or mobile') :
       (S.view === 'staffaccess' ? 'Search name or email' : (S.view === 'customers' ? 'Search name or mobile' : 'Search order, name or mobile')));
     if ($('search').value !== S.q) $('search').value = S.q;
@@ -998,6 +1001,11 @@
 
     if (S.view === 'dashboard') renderDashboard(freshMount);
     else if (S.view === 'stock') renderStock();
+    else if (S.view === 'categories') {
+      // the 30s refresh must not wipe a category name that is being typed
+      var cae = document.activeElement;
+      if (freshMount || !(cae && $('panel').contains(cae) && cae.tagName === 'INPUT')) renderCategories();
+    }
     else if (S.view === 'accounts') renderAccounts();
     else if (S.view === 'staffaccess') renderStaffAccess();
     else if (S.view === 'recycle') renderRecycle();
@@ -1941,7 +1949,7 @@
     return { key: 'in', label: 'In stock', cls: '' };
   }
   function renderStock() {
-    var h = '<div class="bar" style="align-items:flex-start"><div><h1>Stock</h1><p class="lead">Type the current count for a product and hit Update — that becomes its stock. Orders take units off automatically: <b>Low stock = 1–10 units</b>, while <b>Out of stock = 0 units</b>.</p></div>' +
+    var h = '<div class="bar" style="align-items:flex-start"><div><h1>Inventory</h1><p class="lead">Type the current count for a product and hit Update — that becomes its stock. Orders take units off automatically: <b>Low stock = 1–10 units</b>, while <b>Out of stock = 0 units</b>.</p></div>' +
       '<button type="button" class="btn primary sm" data-add-product>+ Add product</button></div>';
     if (S.productsError) {
       var msg = String(S.productsError.message || '');
@@ -3458,14 +3466,16 @@
     { id: 'handsoap', name: 'Liquid Hand Soap', re: /HAND SOAP/i },
     { id: 'shower', name: 'Shower Cleansing', re: /SHOWER|CLEANSING/i }
   ];
-  function autoSubName(name) {
-    var hit = HOUSEHOLD_SUBS.filter(function (s) { return s.re.test(name || ''); })[0];
-    return hit ? hit.name : '';
+  var SUB_RE = {}; HOUSEHOLD_SUBS.forEach(function (s) { SUB_RE[s.id] = s.re; });
+  function autoSubHit(name) { return HOUSEHOLD_SUBS.filter(function (s) { return s.re && s.re.test(name || ''); })[0]; }
+  function autoSubName(name) { var hit = autoSubHit(name); return hit ? hit.name : ''; }
+  function subOptionsHtml(sel, name) {
+    var auto = autoSubName(name);
+    return '<option value=""' + (!sel ? ' selected' : '') + '>Auto' + (auto ? ' — ' + esc(auto) : ' (from product name)') + '</option>' +
+      HOUSEHOLD_SUBS.map(function (s) { return '<option value="' + esc(s.id) + '"' + (s.id === sel ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('');
   }
   function subFieldHtml(cat, sel, name) {
-    var auto = autoSubName(name);
-    var opts = '<option value=""' + (!sel ? ' selected' : '') + '>Auto' + (auto ? ' — ' + esc(auto) : ' (from product name)') + '</option>' +
-      HOUSEHOLD_SUBS.map(function (s) { return '<option value="' + s.id + '"' + (s.id === sel ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('');
+    var opts = subOptionsHtml(sel, name);
     return '<div class="field" id="editSubField"' + (cat === 'household' ? '' : ' style="display:none"') + '><label>Sub-category</label>' +
       '<select class="inp" id="editSub">' + opts + '</select>' +
       '<small class="st-hint">Where it shows under Household &amp; Cleaning in the shop. Auto picks it from the product name.</small></div>';
@@ -3475,10 +3485,282 @@
     if (sel && !list.some(function (c) { return c.id === sel; })) list.push({ id: sel, name: sel });
     return list.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === sel ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('');
   }
+
+  /* ---- categories: live list + "Add new category" inside the product form ---- */
+  function loadCategories() {
+    if (!window.MaziAPI || !MaziAPI.listCategories) return Promise.resolve();
+    var subP = (MaziAPI.listSubCategories ? MaziAPI.listSubCategories().catch(function () { return null; }) : Promise.resolve(null));
+    return Promise.all([MaziAPI.listCategories(), subP]).then(function (res) {
+      var rows = res[0] || [], subRows = res[1];
+      if (subRows && subRows.length) {   // table exists (82_sub_categories.sql): it is the source of truth
+        var next = subRows.filter(function (r) { return r.category_id === 'household'; })
+          .map(function (r) { return { id: r.id, name: r.name, re: SUB_RE[r.id] || null }; });
+        if (next.length) { HOUSEHOLD_SUBS.length = 0; next.forEach(function (s) { HOUSEHOLD_SUBS.push(s); }); S.subsLive = true; }
+      }
+      if (rows.length) {   // the database is the source of truth: names, order, new and removed categories
+        CATEGORIES.length = 0;
+        rows.forEach(function (r) { CATEGORIES.push({ id: r.id, name: r.name }); });
+      }
+      S.catsError = null;
+      refreshCategorySelect();
+    }).catch(function (e) { S.catsError = e; });
+  }
+  // live: another staff member (or this one) adds / renames / deletes a category
+  var stopCategoriesRealtimeFn = null, categoriesTimer = null;
+  function startCategoriesRealtime() {
+    if (stopCategoriesRealtimeFn || !window.MaziAPI || !MaziAPI.subscribeCategories) return;
+    var onChange = function () {
+      clearTimeout(categoriesTimer);
+      categoriesTimer = setTimeout(function () {
+        loadCategories().then(function () {
+          if (S.view !== 'categories') return;
+          var ae = document.activeElement, panel = $('panel');   // never wipe a name that is being typed
+          if (ae && panel && panel.contains(ae) && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) return;
+          render();
+        });
+      }, 300);
+    };
+    var unCat = MaziAPI.subscribeCategories(onChange);
+    var unSub = MaziAPI.subscribeSubCategories ? MaziAPI.subscribeSubCategories(onChange) : null;
+    stopCategoriesRealtimeFn = function () { try { unCat(); } catch (e) {} try { if (unSub) unSub(); } catch (e) {} };
+  }
+  function stopCategoriesRealtime() {
+    clearTimeout(categoriesTimer);
+    if (stopCategoriesRealtimeFn) { stopCategoriesRealtimeFn(); stopCategoriesRealtimeFn = null; }
+  }
+  // how many Household products sit in a sub-category (set on the product, or matched by name = Auto)
+  function subProductCount(id) {
+    return (S.products || []).filter(function (p) {
+      if (p.category_id !== 'household') return false;
+      if (p.sub_category) return p.sub_category === id;
+      var hit = autoSubHit(p.name); return !!hit && hit.id === id;
+    }).length;
+  }
+  function subsOpen() { try { return localStorage.getItem('mazi_subs_open') !== '0'; } catch (e) { return true; } }
+  function renderSubCategoriesBlock() {
+    var h = '<div class="catg-subs"><div class="catg-subs-h">Sub-categories <span>shown under Household &amp; Cleaning in the shop</span></div>' +
+      '<div class="catg-add catg-add-sub"><input class="inp" id="subNewName" maxlength="40" placeholder="New sub-category name" autocomplete="off" data-nosnap>' +
+      '<button type="button" class="btn primary" data-sub-add>+ Add sub-category</button></div>';
+    h += HOUSEHOLD_SUBS.map(function (s) {
+      var n = subProductCount(s.id);
+      return '<div class="catg-row"><span><input class="inp" data-sub-name="' + esc(s.id) + '" data-orig="' + esc(s.name) + '" value="' + esc(s.name) + '" maxlength="40" autocomplete="off" data-nosnap aria-label="Sub-category name"></span>' +
+        '<span class="catg-n">' + n + ' product' + (n === 1 ? '' : 's') + '</span>' +
+        '<span class="catg-act"><button type="button" class="btn ghost sm catg-del" data-sub-del="' + esc(s.id) + '" title="Delete sub-category" aria-label="Delete ' + esc(s.name) + '">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button></span></div>';
+    }).join('');
+    return h + '</div>';
+  }
+  function subPageError(msg) { catPageError(msg); }
+  function subSetupMsg(e, fallback) {
+    var msg = String((e && e.message) || fallback);
+    if (/sub_categor|schema cache/i.test(msg) && /admin_(add|rename|delete)_sub|schema cache|does not exist/i.test(msg)) msg = 'One-time setup needed — open Supabase → SQL Editor and run supabase/82_sub_categories.sql, then try again.';
+    return msg;
+  }
+  function addSubFromPage() {
+    var inp = $('subNewName'); if (!inp) return;
+    var name = inp.value.trim().replace(/\s+/g, ' ');
+    catPageError('');
+    if (!name) { catPageError('Type the sub-category name.'); return; }
+    var dup = HOUSEHOLD_SUBS.filter(function (s) { return String(s.name).toLowerCase() === name.toLowerCase(); })[0];
+    if (dup) { catPageError('"' + dup.name + '" already exists.'); return; }
+    MaziAPI.adminAddSubCategory('household', name).then(function (row) {
+      row = Array.isArray(row) ? row[0] : row;
+      if (row && row.id && !HOUSEHOLD_SUBS.some(function (s) { return s.id === row.id; })) HOUSEHOLD_SUBS.push({ id: row.id, name: row.name || name, re: SUB_RE[row.id] || null });
+      toast('Sub-category "' + name + '" added — it is live now');
+      render(); refreshCategorySelect();
+    }).catch(function (e) { catPageError(subSetupMsg(e, 'Could not add the sub-category.')); });
+  }
+  function renameSubFromPage(inp) {
+    var id = inp.getAttribute('data-sub-name'), orig = inp.getAttribute('data-orig') || '';
+    var name = inp.value.trim().replace(/\s+/g, ' ');
+    if (name === orig) { inp.value = orig; return; }
+    if (!name) { inp.value = orig; catPageError('A sub-category needs a name.'); return; }
+    var dup = HOUSEHOLD_SUBS.filter(function (s) { return s.id !== id && String(s.name).toLowerCase() === name.toLowerCase(); })[0];
+    if (dup) { inp.value = orig; catPageError('Another sub-category is already named "' + dup.name + '".'); return; }
+    catPageError('');
+    MaziAPI.adminRenameSubCategory(id, name).then(function (row) {
+      row = Array.isArray(row) ? row[0] : row;
+      var hit = HOUSEHOLD_SUBS.filter(function (s) { return s.id === id; })[0];
+      if (hit) hit.name = (row && row.name) || name;
+      inp.setAttribute('data-orig', (row && row.name) || name);
+      toast('Renamed to "' + ((row && row.name) || name) + '" — live now');
+      refreshCategorySelect();
+    }).catch(function (e) { inp.value = orig; catPageError(subSetupMsg(e, 'Could not rename the sub-category.')); });
+  }
+  function deleteSubFromPage(id) {
+    var s = HOUSEHOLD_SUBS.filter(function (x) { return x.id === id; })[0]; if (!s) return;
+    var n = subProductCount(id);
+    showConfirm({
+      title: 'Delete "' + s.name + '"?',
+      message: n ? (n + ' product(s) stay in Household & Cleaning but will no longer be under this sub-category.') : 'It will disappear from the shop and the product form.',
+      confirmLabel: 'Delete', danger: true,
+      onConfirm: function () {
+        MaziAPI.adminDeleteSubCategory(id).then(function () {
+          for (var i = HOUSEHOLD_SUBS.length - 1; i >= 0; i--) if (HOUSEHOLD_SUBS[i].id === id) HOUSEHOLD_SUBS.splice(i, 1);
+          toast('Sub-category "' + s.name + '" deleted');
+          loadStock().then(function () { render(); refreshCategorySelect(); });
+        }).catch(function (e) { catPageError(subSetupMsg(e, 'Could not delete the sub-category.')); });
+      }
+    });
+  }
+  /* ---- Categories page (sidebar) ---- */
+  function catProductCount(id) { return (S.products || []).filter(function (p) { return p.category_id === id; }).length; }
+  function renderCategories() {
+    var h = '<h1>Categories</h1><p class="lead">Add and rename your shop categories and sub-categories here. Changes are live right away in the shop, and the <b>Add product</b> form just lets you pick from these lists.</p>';
+    h += '<div class="catg-add"><input class="inp" id="catNewName" maxlength="40" placeholder="New category name" autocomplete="off" data-nosnap>' +
+      '<button type="button" class="btn primary" data-cat-add>+ Add category</button></div><div class="catg-err" id="catErr"></div>';
+    if (S.catsError && !CATEGORIES.length) {
+      h += '<div class="note-banner">Could not load categories: ' + esc(String(S.catsError.message || S.catsError)) + '</div>';
+      $('panel').innerHTML = h; return;
+    }
+    var q = S.q.trim().toLowerCase();
+    var list = CATEGORIES.filter(function (c) { return !q || String(c.name).toLowerCase().indexOf(q) >= 0; });
+    if (!list.length) {
+      h += '<div class="empty">' + (q ? 'No categories match.' : 'No categories yet — add one above.') + '</div>';
+    } else {
+      h += '<div class="catg-table"><div class="catg-head"><span>Category name</span><span>Products</span><span></span></div>' +
+        list.map(function (c) {
+          var n = catProductCount(c.id), locked = n > 0 || c.id === 'household';
+          var why = c.id === 'household' ? 'Built into the shop — cannot be deleted' : (n > 0 ? 'Move its ' + n + ' product(s) to another category first' : 'Delete category');
+          return '<div class="catg-row">' +
+            '<span><input class="inp" data-cat-name="' + esc(c.id) + '" data-orig="' + esc(c.name) + '" value="' + esc(c.name) + '" maxlength="40" autocomplete="off" data-nosnap aria-label="Category name"></span>' +
+            '<span class="catg-n">' + n + ' product' + (n === 1 ? '' : 's') + '</span>' +
+            '<span class="catg-act">' + (c.id === 'household' ? '<button type="button" class="btn ghost sm catg-tog' + (subsOpen() ? ' open' : '') + '" data-sub-toggle aria-expanded="' + subsOpen() + '" title="' + (subsOpen() ? 'Hide' : 'Show') + ' sub-categories" aria-label="Toggle sub-categories"><span>Sub-categories</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>' : '') + '<button type="button" class="btn ghost sm catg-del" data-cat-del="' + esc(c.id) + '"' + (locked ? ' disabled' : '') + ' title="' + esc(why) + '" aria-label="Delete ' + esc(c.name) + '">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button></span></div>' +
+            (c.id === 'household' && subsOpen() ? renderSubCategoriesBlock() : '');
+        }).join('') + '</div>';
+    }
+    $('panel').innerHTML = h;
+  }
+  function catSetupMsg(e, fallback) {
+    var msg = String((e && e.message) || fallback);
+    if (/admin_(add|rename|delete)_category|schema cache/i.test(msg)) msg = 'One-time setup needed — open Supabase → SQL Editor and run supabase/80_admin_add_category.sql and supabase/81_admin_edit_category.sql, then try again.';
+    return msg;
+  }
+  function catPageError(msg) { var el = $('catErr'); if (el) el.textContent = msg || ''; }
+  function addCategoryFromPage() {
+    var inp = $('catNewName'); if (!inp) return;
+    var name = inp.value.trim().replace(/\s+/g, ' ');
+    catPageError('');
+    if (!name) { catPageError('Type the category name.'); return; }
+    var dup = CATEGORIES.filter(function (c) { return String(c.name).toLowerCase() === name.toLowerCase(); })[0];
+    if (dup) { catPageError('"' + dup.name + '" already exists.'); return; }
+    MaziAPI.adminAddCategory(name).then(function (row) {
+      row = Array.isArray(row) ? row[0] : row;
+      var id = row && row.id ? String(row.id) : name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      if (!CATEGORIES.some(function (c) { return c.id === id; })) CATEGORIES.push({ id: id, name: (row && row.name) || name });
+      toast('Category "' + name + '" added — it is live now');
+      render();
+    }).catch(function (e) { catPageError(catSetupMsg(e, 'Could not add the category.')); });
+  }
+  function renameCategoryFromPage(inp) {
+    var id = inp.getAttribute('data-cat-name'), orig = inp.getAttribute('data-orig') || '';
+    var name = inp.value.trim().replace(/\s+/g, ' ');
+    if (name === orig) { inp.value = orig; return; }
+    if (!name) { inp.value = orig; catPageError('A category needs a name.'); return; }
+    var dup = CATEGORIES.filter(function (c) { return c.id !== id && String(c.name).toLowerCase() === name.toLowerCase(); })[0];
+    if (dup) { inp.value = orig; catPageError('Another category is already named "' + dup.name + '".'); return; }
+    catPageError('');
+    MaziAPI.adminRenameCategory(id, name).then(function (row) {
+      row = Array.isArray(row) ? row[0] : row;
+      var hit = CATEGORIES.filter(function (c) { return c.id === id; })[0];
+      if (hit) hit.name = (row && row.name) || name;
+      inp.setAttribute('data-orig', (row && row.name) || name);
+      toast('Renamed to "' + ((row && row.name) || name) + '" — live now');
+      refreshCategorySelect();
+    }).catch(function (e) { inp.value = orig; catPageError(catSetupMsg(e, 'Could not rename the category.')); });
+  }
+  function deleteCategoryFromPage(id) {
+    var c = CATEGORIES.filter(function (x) { return x.id === id; })[0]; if (!c) return;
+    showConfirm({
+      title: 'Delete "' + c.name + '"?', message: 'This category has no products. It will disappear from the shop and the Add product form.',
+      confirmLabel: 'Delete', danger: true,
+      onConfirm: function () {
+        MaziAPI.adminDeleteCategory(id).then(function () {
+          for (var i = CATEGORIES.length - 1; i >= 0; i--) if (CATEGORIES[i].id === id) CATEGORIES.splice(i, 1);
+          toast('Category "' + c.name + '" deleted');
+          render();
+        }).catch(function (e) { catPageError(catSetupMsg(e, 'Could not delete the category.')); });
+      }
+    });
+  }
+  function refreshCategorySelect(sel) {
+    var el = $('editCategory'); if (!el) return;
+    el.innerHTML = catOptionsHtml(sel != null ? sel : el.value);
+    var sf = $('editSubField'); if (sf) sf.style.display = el.value === 'household' ? '' : 'none';
+    var ss = $('editSub');   // keep the sub-category list live too (keeps what is selected)
+    if (ss) { var nm = $('editName'); ss.innerHTML = subOptionsHtml(ss.value, nm ? nm.value : ''); }
+  }
+  function newCatHtml() {
+    return '<small class="st-hint">Need another one? Add or rename categories and sub-categories in the <b>Categories</b> page (sidebar).</small>';
+  }
+  function newCatHtmlOld() {
+    return '<div class="cat-add"><button type="button" class="cat-add-link" data-new-cat>+ Add new category</button>' +
+      '<div class="cat-add-row" id="newCatRow" style="display:none">' +
+        '<input class="inp" id="newCatName" data-nosnap maxlength="40" placeholder="New category name" autocomplete="off">' +
+        '<button type="button" class="btn primary" id="newCatBtn" data-add-cat>Add</button>' +
+      '</div><div class="err" id="newCatErr"></div></div>';
+  }
+  function toggleNewCat(show) {
+    var row = $('newCatRow'); if (!row) return;
+    row.style.display = show ? '' : 'none';
+    var err = $('newCatErr'); if (err) err.textContent = '';
+    if (show) { var i = $('newCatName'); if (i) { i.value = ''; i.focus(); } }
+  }
+  function addCategory() {
+    var inp = $('newCatName'), err = $('newCatErr'), btn = $('newCatBtn');
+    if (!inp || !btn) return;
+    var name = inp.value.trim().replace(/\s+/g, ' ');
+    err.textContent = '';
+    if (!name) { err.textContent = 'Type the category name.'; return; }
+    var dup = CATEGORIES.filter(function (c) { return String(c.name).toLowerCase() === name.toLowerCase(); })[0];
+    if (dup) { refreshCategorySelect(dup.id); toggleNewCat(false); toast('"' + dup.name + '" already exists — selected it.'); return; }
+    btn.disabled = true; btn.textContent = 'Adding…';
+    MaziAPI.adminAddCategory(name).then(function (row) {
+      row = Array.isArray(row) ? row[0] : row;
+      var id = row && row.id ? String(row.id) : name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      if (!CATEGORIES.some(function (c) { return c.id === id; })) CATEGORIES.push({ id: id, name: (row && row.name) || name });
+      refreshCategorySelect(id);
+      toggleNewCat(false);
+      toast('Category "' + name + '" added — it is live now');
+    }).catch(function (e) {
+      var msg = String((e && e.message) || 'Could not add the category.');
+      if (/admin_add_category|schema cache/i.test(msg)) msg = 'One-time setup needed — open Supabase → SQL Editor and run supabase/80_admin_add_category.sql, then try again.';
+      err.textContent = msg;
+    }).then(function () { btn.disabled = false; btn.textContent = 'Add'; });
+  }
+
+  /* ---- unsaved-changes guard: closing the form with edits asks Save / Discard ---- */
+  var editSnap = '';
+  function editSnapshot() {
+    var body = $('editBody'); if (!body) return '';
+    var out = [];
+    body.querySelectorAll('input,select,textarea').forEach(function (el) {
+      if (el.hasAttribute('data-nosnap') || el.type === 'file') return;
+      out.push((el.id || el.name || '') + '=' + (el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.value));
+    });
+    out.push('file=' + (pendingImageFile ? pendingImageFile.name + ':' + pendingImageFile.size : ''));
+    return out.join('\u0001');
+  }
+  function editIsDirty() { return !$('editModal').classList.contains('hidden') && editSnapshot() !== editSnap; }
+  function requestCloseEdit() {
+    if ($('editModal').classList.contains('hidden')) return;
+    if (!$('confirmModal').classList.contains('hidden')) return;   // the Save / Discard box is already open
+    if (!editIsDirty()) { closeEditProduct(); return; }
+    var pid = S.editingId, isNew = pid === '__new__';
+    showConfirm({
+      title: 'Unsaved changes',
+      message: isNew ? 'This product is not added yet. Save it now, or discard what you typed?' : 'You changed this product but did not save. Save the changes, or discard them?',
+      confirmLabel: isNew ? 'Add product' : 'Save',
+      altLabel: 'Discard',
+      onConfirm: function () { saveProduct(pid); },
+      onAlt: function () { closeEditProduct(); }
+    });
+  }
   function addFormHtml() {
     var cats = catOptionsHtml('');
     return '<div class="field"><label>Product ID (unique code)</label><input class="inp" id="editId" placeholder="e.g. 108DW10103"></div>' +
-      '<div class="field"><label>Category</label><select class="inp" id="editCategory">' + cats + '</select></div>' +
+      '<div class="field"><label>Category</label><select class="inp" id="editCategory">' + cats + '</select>' + newCatHtml() + '</div>' +
       subFieldHtml(CATEGORIES[0] ? CATEGORIES[0].id : '', '', '') +
       '<div class="field"><label>Name</label><input class="inp" id="editName" placeholder="Product name"></div>' +
       '<div class="field"><label>Pack</label><input class="inp" id="editPack" placeholder="e.g. Carton"></div>' +
@@ -3493,7 +3775,7 @@
   function editFormHtml(p) {
     return '<div class="field"><label>Product code</label><input class="inp" id="editCode" value="' + esc(p.id) + '" maxlength="40" autocomplete="off">' +
       '<small class="st-hint">Changing the code updates it everywhere (orders, stock, shop). If this product\u2019s photo is a file in the img folder, rename that file to the new code too.</small></div>' +
-      '<div class="field"><label>Category</label><select class="inp" id="editCategory">' + catOptionsHtml(p.category_id || '') + '</select></div>' +
+      '<div class="field"><label>Category</label><select class="inp" id="editCategory">' + catOptionsHtml(p.category_id || '') + '</select>' + newCatHtml() + '</div>' +
       subFieldHtml(p.category_id || '', p.sub_category || '', p.name) +
       '<div class="field"><label>Name</label><input class="inp" id="editName" value="' + esc(p.name) + '"></div>' +
       '<div class="field"><label>Pack</label><input class="inp" id="editPack" value="' + esc(p.pack || '') + '"></div>' +
@@ -3519,6 +3801,8 @@
     $('editTitle').textContent = 'Edit — ' + productDisplayName(p.name);
     $('editBody').innerHTML = editFormHtml(p);
     $('editModal').classList.remove('hidden');
+    editSnap = editSnapshot();
+    loadCategories();
     setTimeout(function () { var i = $('editName'); if (i) i.focus(); }, 0);
   }
   function openAddProduct() {
@@ -3527,6 +3811,8 @@
     $('editTitle').textContent = 'Add new product';
     $('editBody').innerHTML = addFormHtml();
     $('editModal').classList.remove('hidden');
+    editSnap = editSnapshot();
+    loadCategories();
     setTimeout(function () { var i = $('editId'); if (i) i.focus(); }, 0);
   }
   function closeEditProduct() { S.editingId = null; pendingImageFile = null; $('editModal').classList.add('hidden'); }
@@ -4388,10 +4674,15 @@
 
   /* ============ events ============ */
   function onClick(e) {
-    var t = e.target.closest('[data-tab],[data-agroup],[data-open],[data-menu],[data-stock-menu],[data-staff-menu],[data-next],[data-cancel],[data-slip],[data-slip-view],[data-topcust-toggle],[data-ns-mode],[data-today-cmp],[data-app-promo-close],[data-topprod-toggle],[data-topcust-range],[data-reprint],[data-refunded],[data-fee],[data-note],[data-add],[data-subtract],[data-set],[data-edit],[data-add-product],[data-save-product],[data-delete-product],[data-close-edit],[data-shop-approve],[data-shop-reject],[data-close],[data-view],[data-goto],[data-month-toggle],[data-months-toggle],[data-sales-year],[data-sales-source],[data-acct],[data-notif-enable],[data-notif-off],[data-notif-on],[data-notif-item],[data-notif-viewall],[data-close-confirm],[data-img-view],[data-close-imgview],[data-remove-image],[data-staff-on],[data-staff-off],[data-staff-reject],[data-staff-decline],[data-sa-on],[data-sa-off],[data-open-staffname],[data-close-staffname],[data-save-staffname],[data-retry-changes],[data-toggle-error-detail],[data-new-customer],[data-edit-customer],[data-delete-customer],[data-restore-customer],[data-trash-order],[data-bin-src],[data-bin-type],[data-sel],[data-sel-mode],[data-sel-all],[data-bulk-trash],[data-bulk-restore],[data-bulk-purge],[data-restore-order],[data-purge-order],[data-purge-customer],[data-cust-tab],[data-close-customer],[data-save-customer],[data-cust-pay],[data-cust-edit],[data-cust-back],[data-cust-pay-confirm],[data-cust-receipt],[data-bulk-stock]');
+    var t = e.target.closest('[data-tab],[data-agroup],[data-open],[data-menu],[data-stock-menu],[data-staff-menu],[data-next],[data-cancel],[data-slip],[data-slip-view],[data-topcust-toggle],[data-ns-mode],[data-today-cmp],[data-app-promo-close],[data-topprod-toggle],[data-topcust-range],[data-reprint],[data-refunded],[data-fee],[data-note],[data-add],[data-subtract],[data-set],[data-edit],[data-add-product],[data-save-product],[data-delete-product],[data-close-edit],[data-shop-approve],[data-shop-reject],[data-close],[data-view],[data-goto],[data-month-toggle],[data-months-toggle],[data-sales-year],[data-sales-source],[data-acct],[data-notif-enable],[data-notif-off],[data-notif-on],[data-notif-item],[data-notif-viewall],[data-close-confirm],[data-img-view],[data-close-imgview],[data-remove-image],[data-staff-on],[data-staff-off],[data-staff-reject],[data-staff-decline],[data-sa-on],[data-sa-off],[data-open-staffname],[data-close-staffname],[data-save-staffname],[data-retry-changes],[data-toggle-error-detail],[data-new-customer],[data-edit-customer],[data-delete-customer],[data-restore-customer],[data-trash-order],[data-bin-src],[data-bin-type],[data-sel],[data-sel-mode],[data-sel-all],[data-bulk-trash],[data-bulk-restore],[data-bulk-purge],[data-restore-order],[data-purge-order],[data-purge-customer],[data-cust-tab],[data-close-customer],[data-save-customer],[data-cust-pay],[data-cust-edit],[data-cust-back],[data-cust-pay-confirm],[data-cust-receipt],[data-bulk-stock],[data-cat-add],[data-cat-del],[data-sub-add],[data-sub-del],[data-sub-toggle]');
     if (!t) return;
     var d = t.dataset, o;
-    if (d.view) { S.view = d.view; S.q = ''; S.sel = {}; S.selMode = false; if (d.view === 'live') markPlacedSeen(); closeDrawer(); closeMenu(); if (S.view === 'stock' || S.view === 'dashboard' || S.view === 'pos') { loadStock().then(render); } if (S.view === 'recycle') { Promise.all([loadOrders(true), loadStock(), loadCustomers()]).then(render); } render(); return; }
+    if (d.view) { S.view = d.view; S.q = ''; S.sel = {}; S.selMode = false; if (d.view === 'live') markPlacedSeen(); closeDrawer(); closeMenu(); if (S.view === 'stock' || S.view === 'dashboard' || S.view === 'pos') { loadStock().then(render); } if (S.view === 'categories') { Promise.all([loadCategories(), loadStock()]).then(render); } if (S.view === 'recycle') { Promise.all([loadOrders(true), loadStock(), loadCustomers()]).then(render); } render(); return; }
+    if (d.catAdd !== undefined) { addCategoryFromPage(); return; }
+    if (d.catDel) { deleteCategoryFromPage(d.catDel); return; }
+    if (d.subToggle !== undefined) { try { localStorage.setItem('mazi_subs_open', subsOpen() ? '0' : '1'); } catch (e) {} render(); return; }
+    if (d.subAdd !== undefined) { addSubFromPage(); return; }
+    if (d.subDel) { deleteSubFromPage(d.subDel); return; }
     if (d.goto) {
       var parts = d.goto.split(':'); S.view = parts[0]; S.q = d.gotoQ || '';
       if (parts[1]) S.tab[S.view] = parts[1];
@@ -4413,7 +4704,7 @@
     if (d.notifOff !== undefined) { setStaffNotifPref('off'); render(); return; }
     if (d.notifOn !== undefined) { setStaffNotifPref('on'); render(); return; }
     if (d.close !== undefined) { closeDrawer(); return; }
-    if (d.closeEdit !== undefined) { closeEditProduct(); return; }
+    if (d.closeEdit !== undefined) { requestCloseEdit(); return; }
     if (d.closeConfirm !== undefined) { closeConfirm(); return; }
     if (d.imgView) { openImgView(d.imgView); return; }
     if (d.closeImgview !== undefined) { closeImgView(); return; }
@@ -4680,7 +4971,28 @@
     });
     $('infoClose').addEventListener('click', closeInfo);
     $('infoModal').addEventListener('click', function (e) { if (e.target === this) closeInfo(); });
-    $('editModal').addEventListener('click', function (e) { if (e.target === this) closeEditProduct(); });
+    $('editModal').addEventListener('click', function (e) {
+      if (e.target === this) { requestCloseEdit(); return; }
+      var t = e.target.closest ? e.target.closest('[data-new-cat],[data-add-cat]') : null;
+      if (!t) return;
+      if (t.hasAttribute('data-new-cat')) toggleNewCat($('newCatRow').style.display === 'none');
+      else addCategory();
+    });
+    $('editModal').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target && e.target.id === 'newCatName') { e.preventDefault(); addCategory(); }
+    });
+    $('panel').addEventListener('keydown', function (e) {
+      var t = e.target; if (!t || e.key !== 'Enter') return;
+      if (t.id === 'catNewName') { e.preventDefault(); addCategoryFromPage(); }
+      else if (t.id === 'subNewName') { e.preventDefault(); addSubFromPage(); }
+      else if (t.hasAttribute && t.hasAttribute('data-sub-name')) { e.preventDefault(); t.blur(); }
+      else if (t.hasAttribute && t.hasAttribute('data-cat-name')) { e.preventDefault(); t.blur(); }
+      else return;
+    });
+    $('panel').addEventListener('change', function (e) {
+      if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-cat-name')) renameCategoryFromPage(e.target);
+      if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-sub-name')) renameSubFromPage(e.target);
+    });
     $('confirmModal').addEventListener('click', function (e) { if (e.target === this) closeConfirm(); });
     $('editModal').addEventListener('change', function (e) {
       if (e.target && e.target.id === 'editImageFile') handleImageFileChange(e.target);
@@ -4746,7 +5058,11 @@
     document.addEventListener('click', function (e) { if (menuEl && menuEl.contains(e.target)) onClick(e); }, true);
     document.addEventListener('click', function (e) { if (notifEl && notifEl.contains(e.target)) onClick(e); }, true);
     $('scrim').addEventListener('click', closeDrawer);
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeDrawer(); closeMenu(); closeNotif(); closeInfo(); closeEditProduct(); closeStaffNameModal(); } });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      if (!$('confirmModal').classList.contains('hidden')) { closeConfirm(); return; }   // Esc on the Save / Discard box = keep editing
+      closeDrawer(); closeMenu(); closeNotif(); closeInfo(); requestCloseEdit(); closeStaffNameModal();
+    });
     window.addEventListener('scroll', function () { closeMenu(); closeNotif(); }, true);
     $('panel').addEventListener('click', onPosClick);
     document.addEventListener('click', function (e) { var dd = $('posCurDD'); if (dd && dd.classList.contains('open') && !dd.contains(e.target)) { dd.classList.remove('open'); var tg = dd.querySelector('[data-pos-cur-toggle]'); if (tg) tg.setAttribute('aria-expanded', 'false'); } });

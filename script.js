@@ -1104,7 +1104,7 @@ const HOUSEHOLD_SUBS = [
 function productSub(p){
   if (p.sub) return p.sub;
   const n = p.name || '';
-  const hit = HOUSEHOLD_SUBS.find(s => s.re.test(n));
+  const hit = HOUSEHOLD_SUBS.find(s => s.re && s.re.test(n));
   return hit ? hit.id : '';
 }
 function householdSubCount(id){
@@ -3667,6 +3667,7 @@ function startProductsLive(){
   if (!window.MaziAPI || !MaziAPI.subscribeProducts) return;
   try{ productsUnsub = MaziAPI.subscribeProducts(()=> syncProductsFromServer()); } catch(e){}
   try{ if (MaziAPI.subscribeCategories) MaziAPI.subscribeCategories(()=> syncCategoriesFromServer()); } catch(e){}
+  try{ if (MaziAPI.subscribeSubCategories) MaziAPI.subscribeSubCategories(()=> syncSubCategoriesFromServer()); } catch(e){}
 }
 function stopProductsLive(){
   if (productsUnsub){ try{ productsUnsub(); } catch(e){} productsUnsub = null; }
@@ -5305,7 +5306,26 @@ function initNavScroll(){
 // this runs. Stock-only changes get a cheap price/label refresh; anything
 // structural (add/remove/rename/etc.) triggers a full re-render.
 // Categories staff add / rename in /admin show up here live (no reload).
+// Sub-categories of Household & Cleaning (add / rename / delete in /admin -> Categories) — live too.
+const BUILTIN_SUB_RE = {};
+HOUSEHOLD_SUBS.forEach(s=>{ BUILTIN_SUB_RE[s.id] = s.re; });
+function syncSubCategoriesFromServer(){
+  if (!window.MaziAPI || !MaziAPI.listSubCategories) return;
+  MaziAPI.listSubCategories().then(rows=>{
+    rows = (rows || []).filter(r=> r.category_id === 'household');
+    if (!rows.length) return;   // table missing / empty: keep the built-in list
+    const next = rows.map(r=> ({ id:r.id, name:r.name, re: BUILTIN_SUB_RE[r.id] || null }));
+    const same = next.length === HOUSEHOLD_SUBS.length && next.every((s,i)=> s.id === HOUSEHOLD_SUBS[i].id && s.name === HOUSEHOLD_SUBS[i].name);
+    if (same) return;
+    HOUSEHOLD_SUBS.length = 0;
+    next.forEach(s=> HOUSEHOLD_SUBS.push(s));
+    if (state.sub && !HOUSEHOLD_SUBS.some(s=> s.id === state.sub)) state.sub = '';
+    renderCategoryNav();
+    try{ if (typeof renderProducts === 'function') renderProducts(); }catch(e){}
+  }).catch(()=>{});
+}
 function syncCategoriesFromServer(){
+  syncSubCategoriesFromServer();
   if (!window.MaziAPI || !MaziAPI.listCategories) return;
   MaziAPI.listCategories().then(rows=>{
     let changed = false;
@@ -5314,7 +5334,17 @@ function syncCategoriesFromServer(){
       if (c){ if (r.name && c.name !== r.name){ c.name = r.name; changed = true; } }
       else { CATEGORIES.push({ id:r.id, name:r.name }); changed = true; }
     });
-    if (changed){ renderCategoryNav(); }
+    // categories deleted in /admin disappear from the shop too (never the built-in Household one)
+    if (rows && rows.length){
+      for (let i = CATEGORIES.length - 1; i >= 0; i--){
+        const id = CATEGORIES[i].id;
+        if (id !== 'household' && !rows.some(r=> r.id === id)){
+          CATEGORIES.splice(i, 1); changed = true;
+          if (state.category === id){ state.category = 'all'; state.sub = ''; }
+        }
+      }
+    }
+    if (changed){ renderCategoryNav(); try{ if (typeof renderProducts === 'function') renderProducts(); }catch(e){} }
   }).catch(()=>{});
 }
 function syncProductsFromServer(){
