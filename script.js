@@ -2046,14 +2046,14 @@ function offerDetailsHtml(o){
     o.phone ? `<div>📞 Call/Viber: <a href="tel:${e(o.phoneTel || o.phone)}">${e(o.phone)}</a></div>` : '',
     o.cta ? `<div class="bd-cta">${e(o.cta)}</div>` : ''
   ].join('');
-  return `<aside class="bundle-details" aria-label="${e(o.name)} details">
+  return `<aside class="bundle-details" aria-label="${e(o.name)} details"><div class="bd-fit">
     ${o.intro ? `<p class="bd-intro">${e(o.intro)}</p>` : ''}
     ${o.deal ? `<p class="bd-deal">${e(o.deal)}</p>` : ''}
     <div class="bd-prices"><span class="bd-now">${e(o.price)}</span>${o.regular ? `<span class="bd-was">${e(o.regular)}</span>` : ''}</div>
     ${o.save ? `<div class="bd-save">${e(o.save)}</div>` : ''}
     ${li ? `<h3 class="bd-title">${e(o.includesTitle || 'Includes')}</h3><ul class="bd-list">${li}</ul>` : ''}
     ${contact ? `<div class="bd-contact">${contact}</div>` : ''}
-  </aside>`;
+  </div></aside>`;
 }
 // One offer = poster + (Viber button | "ended" pill) on the left, details on the right.
 function offerCardHtml(o, now){
@@ -2063,7 +2063,7 @@ function offerCardHtml(o, now){
     : `<a class="bundle-viber" href="${e(offerViberHref(o))}" target="_blank" rel="noopener"><span>Click here to inquire on Viber</span></a>`;
   return `<div class="bundle-main">
       <div class="bundle-poster${ended ? ' is-ended' : ''}">
-        <img class="bundle-img" src="${e(o.image)}" alt="${e(o.alt || o.name)}" decoding="async">
+        <img class="bundle-img" src="${e(o.image)}" alt="${e(o.alt || o.name)}" decoding="async" onload="if(this.naturalHeight)this.closest('.bundle-card').style.setProperty('--ar',(this.naturalWidth/this.naturalHeight).toFixed(4))">
         ${ended ? '<span class="bundle-ribbon">Offer ended</span>' : ''}
       </div>
       ${action}
