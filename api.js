@@ -200,6 +200,20 @@
     });
   }
 
+  // add a new shop category (needs supabase/80_admin_add_category.sql). Returns { id, name }.
+  function adminAddCategory(name) {
+    return run(function () {
+      return getClient().rpc('admin_add_category', { p_name: String(name || '').trim() }).then(unwrap);
+    });
+  }
+  // live: fires when a category is added / renamed / removed (the SQL file also switches realtime on for the table)
+  function subscribeCategories(cb) {
+    var channel = getClient().channel('categories-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'categories' }, function () { try { cb(); } catch (e) {} })
+      .subscribe();
+    return function unsubscribe() { try { getClient().removeChannel(channel); } catch (e) {} };
+  }
+
   // Returns products in the SAME shape as the PRODUCTS array in script.js:
   // { id, name, cat, icon, pack, unit, price, stock, img }
   function listProducts(opts) {
@@ -1241,7 +1255,7 @@
     normalizeMobile: normalizeMobile,
     statusIndex: statusIndex,
     ORDER_STATUSES: ORDER_STATUSES,
-    getConfig: getConfig, subscribeConfig: subscribeConfig, listCategories: listCategories, listProducts: listProducts,
+    getConfig: getConfig, subscribeConfig: subscribeConfig, listCategories: listCategories, adminAddCategory: adminAddCategory, subscribeCategories: subscribeCategories, listProducts: listProducts,
     sendOtp: sendOtp, verifyOtp: verifyOtp, getCaptchaToken: getCaptchaToken, signInWithPassword: signInWithPassword,
     signUpWithPassword: signUpWithPassword, resendConfirmation: resendConfirmation,
     signInWithGoogle: signInWithGoogle,

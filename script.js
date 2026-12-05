@@ -41,6 +41,9 @@ const CATEGORIES = [
   { id: 'household',    name: 'Household & Cleaning' },
 ];
 
+// ids that ship with the site; any other category was added by staff in /admin and opens automatically
+const BASE_CAT_IDS = CATEGORIES.map(c => c.id);
+
 /* ---------- CART MAINTENANCE SWITCH ----------
    true  = Add to Cart, quantity "+", Checkout and placing orders are all paused
            (customers see a "under maintenance" notice).
@@ -1179,13 +1182,14 @@ function renderCategoryNav(){
   // categories are greyed out until they get products. To open one later, remove its id
   // from the list below.
   const OPEN_CATS = ['household'];
+  const isOpenCat = c => OPEN_CATS.includes(c.id) || !BASE_CAT_IDS.includes(c.id);
   const others = [...CATEGORIES].filter(c => c.id !== 'household')
     .sort((a,b)=> a.name.localeCompare(b.name, 'en', {sensitivity:'base'}));
   const hh = CATEGORIES.find(c => c.id === 'household');
   const sidebarItems = [
     `<li><button type="button" data-cat="all" class="${state.category==='all'?'active':''}">All Categories</button></li>`,
     hh ? householdNavItem(hh) : '',
-    ...others.map(c => OPEN_CATS.includes(c.id)
+    ...others.map(c => isOpenCat(c)
       ? `<li><button data-cat="${c.id}" class="${state.category===c.id?'active':''}">${c.name}</button></li>`
       : `<li><button type="button" data-cat="${c.id}" class="is-soon" disabled aria-disabled="true" title="Coming soon">${c.name}</button></li>`)
   ].join('');
@@ -2046,14 +2050,14 @@ function offerDetailsHtml(o){
     o.phone ? `<div>📞 Call/Viber: <a href="tel:${e(o.phoneTel || o.phone)}">${e(o.phone)}</a></div>` : '',
     o.cta ? `<div class="bd-cta">${e(o.cta)}</div>` : ''
   ].join('');
-  return `<aside class="bundle-details" aria-label="${e(o.name)} details"><div class="bd-fit">
+  return `<aside class="bundle-details" aria-label="${e(o.name)} details">
     ${o.intro ? `<p class="bd-intro">${e(o.intro)}</p>` : ''}
     ${o.deal ? `<p class="bd-deal">${e(o.deal)}</p>` : ''}
     <div class="bd-prices"><span class="bd-now">${e(o.price)}</span>${o.regular ? `<span class="bd-was">${e(o.regular)}</span>` : ''}</div>
     ${o.save ? `<div class="bd-save">${e(o.save)}</div>` : ''}
     ${li ? `<h3 class="bd-title">${e(o.includesTitle || 'Includes')}</h3><ul class="bd-list">${li}</ul>` : ''}
     ${contact ? `<div class="bd-contact">${contact}</div>` : ''}
-  </div></aside>`;
+  </aside>`;
 }
 // One offer = poster + (Viber button | "ended" pill) on the left, details on the right.
 function offerCardHtml(o, now){
@@ -2063,7 +2067,7 @@ function offerCardHtml(o, now){
     : `<a class="bundle-viber" href="${e(offerViberHref(o))}" target="_blank" rel="noopener"><span>Click here to inquire on Viber</span></a>`;
   return `<div class="bundle-main">
       <div class="bundle-poster${ended ? ' is-ended' : ''}">
-        <img class="bundle-img" src="${e(o.image)}" alt="${e(o.alt || o.name)}" decoding="async" onload="if(this.naturalHeight)this.closest('.bundle-card').style.setProperty('--ar',(this.naturalWidth/this.naturalHeight).toFixed(4))">
+        <img class="bundle-img" src="${e(o.image)}" alt="${e(o.alt || o.name)}" decoding="async">
         ${ended ? '<span class="bundle-ribbon">Offer ended</span>' : ''}
       </div>
       ${action}
@@ -3662,6 +3666,7 @@ function startProductsLive(){
   stopProductsLive();
   if (!window.MaziAPI || !MaziAPI.subscribeProducts) return;
   try{ productsUnsub = MaziAPI.subscribeProducts(()=> syncProductsFromServer()); } catch(e){}
+  try{ if (MaziAPI.subscribeCategories) MaziAPI.subscribeCategories(()=> syncCategoriesFromServer()); } catch(e){}
 }
 function stopProductsLive(){
   if (productsUnsub){ try{ productsUnsub(); } catch(e){} productsUnsub = null; }
@@ -5299,7 +5304,21 @@ function initNavScroll(){
 // the PRODUCTS list, which only exists for an instant first paint before
 // this runs. Stock-only changes get a cheap price/label refresh; anything
 // structural (add/remove/rename/etc.) triggers a full re-render.
+// Categories staff add / rename in /admin show up here live (no reload).
+function syncCategoriesFromServer(){
+  if (!window.MaziAPI || !MaziAPI.listCategories) return;
+  MaziAPI.listCategories().then(rows=>{
+    let changed = false;
+    (rows || []).forEach(r=>{
+      const c = CATEGORIES.find(x=> x.id === r.id);
+      if (c){ if (r.name && c.name !== r.name){ c.name = r.name; changed = true; } }
+      else { CATEGORIES.push({ id:r.id, name:r.name }); changed = true; }
+    });
+    if (changed){ renderCategoryNav(); }
+  }).catch(()=>{});
+}
 function syncProductsFromServer(){
+  syncCategoriesFromServer();
   if (!window.MaziAPI || !MaziAPI.listProducts) return;
   MaziAPI.listProducts().then(rows=>{
     var seen = {}, changedStockOnly = false, structural = false;
