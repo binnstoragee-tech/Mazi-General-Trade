@@ -254,6 +254,8 @@
 
   // Returns products in the SAME shape as the PRODUCTS array in script.js:
   // { id, name, cat, icon, pack, unit, price, stock, img }
+  // Product photos that were compressed to WebP (same file name, .webp extension).
+  var WEBP_IDS = {"001SZ10108": 1, "001SZ20208": 1, "001SZ30307": 1, "006SZ000201N": 1, "006SZ000202": 1, "006SZ000204N": 1, "006SZ000301N": 1, "006SZ000302": 1, "006SZ000305": 1, "006SZ080801N": 1, "006SZSB020201N": 1, "006SZSB080802": 1, "101DW00008": 1, "101DW000501": 1, "101DW10304": 1, "101PTBI010101": 1, "101PTCL101001": 1, "101PTCLK40101": 1, "101PTCLP20101": 1, "101PTCLP30101": 1, "101PTKL000002": 1, "101PTLE010101": 1, "101PTLE010102Y2": 1, "101PTMA050501": 1, "102DW10003": 1, "103DW10101": 1, "104DW10105": 1, "104DW10107": 1, "104DW20202": 1, "104DW20205": 1, "104DW30302": 1, "104DW30305": 1, "104DW40402": 1, "104DW40405": 1, "107DW10102": 1, "108DW10103": 1, "501DW00101": 1, "501DW00103": 1, "501DW20201": 1, "501DW20202": 1, "501DW30301": 1, "501DW30302": 1, "501DW40401": 1, "501DW40402": 1, "501DW50501": 1, "501DW50502": 1, "503ZS00101": 1, "606SZ000301": 1, "606SZ000401": 1, "606SZ000501": 1, "607BN00201": 1, "607CF01001": 1, "607CF02001": 1, "607CF03001": 1, "607CF04001": 1, "607CR00101": 1, "607RF01001": 1, "607RF02001": 1, "607RF04001": 1, "607RF05001": 1};
   function listProducts(opts) {
     opts = opts || {};
     return run(function () {
@@ -273,7 +275,7 @@
           var isUploadedUrl = p.image_url && /^https?:\/\//i.test(p.image_url);
           // Photos added later as WebP (img/household&cleaning/<code>.webp) are trusted as-is.
           var isLocalWebp = p.image_url && /^img\/[^?#]+\.webp$/i.test(p.image_url);
-          out.img = (isUploadedUrl || isLocalWebp) ? p.image_url : ('img/household&cleaning/' + p.id + '.png');
+          out.img = (isUploadedUrl || isLocalWebp) ? p.image_url : ('img/household&cleaning/' + p.id + (WEBP_IDS[p.id] ? '.webp' : '.png'));
           return out;
         });
       });
