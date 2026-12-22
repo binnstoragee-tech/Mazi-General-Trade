@@ -1,0 +1,10 @@
+.git
+.assetsignore
+wrangler.jsonc
+node_modules
+supabase
+*.sql
+*.md
+*.xlsx
+*.zip
+.env*
