@@ -13,4 +13,4 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_gxMdOzLm22xdayWk0fUZag_ciEd81nG';
 
 /* Bot protection (Cloudflare Turnstile). Leave empty = OFF.
    Paste ONLY the public SITE key here (never the secret key). */
-window.MAZI_TURNSTILE_SITEKEY = '';
+window.MAZI_TURNSTILE_SITEKEY = '0x4AAAAAAG9cZJhl0wmF6vVL';
